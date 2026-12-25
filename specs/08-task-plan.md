@@ -69,7 +69,7 @@
 ---
 
 ## Phase 3 — FastAPI Endpoints & Hybrid SQL + RAG Pipeline
-- [ ] **3.1 FastAPI app + `/health`, `/schemes`, `/schemes/{id}/checklist`**
+- [x] **3.1 FastAPI app + `/health`, `/schemes`, `/schemes/{id}/checklist`**
   - Scope: `backend/app/main.py`, CORS from `.env`, Supabase DB client (`backend/app/db.py`), read-only endpoints.
   - Verify: Start server locally; hit `/api/v1/health`, `/api/v1/schemes?lang=pa`, `/api/v1/schemes/pm-kisan/checklist?lang=pa`, and `/api/v1/schemes/bad-id/checklist` (404).
   - Commit: `feat(api): add health, schemes, and checklist endpoints`

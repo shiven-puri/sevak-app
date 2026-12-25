@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 import psycopg
-from psycopg.conninfo import conninfo_to_dict
 from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +10,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
 from backend.app.config import Settings
+from backend.app.db import connect_database
 from backend.app.ingestion import SchemeChunk, SchemeSeed, chunk_markdown, load_scheme
 from backend.app.ingestion_store import write_schemes
 from backend.app.providers.gemini_embeddings import EmbeddingError, GeminiEmbeddings
@@ -37,10 +37,7 @@ def _write(prepared: list[tuple[SchemeSeed, list[SchemeChunk]]], *, force: bool)
         credential=settings.gemini_api_key.get_secret_value(),
     )
     try:
-        options = conninfo_to_dict(settings.database_url.get_secret_value())
-        options.setdefault("sslmode", "require")
-        options.setdefault("connect_timeout", "10")
-        with psycopg.connect(**options, autocommit=True) as connection:
+        with connect_database(settings.database_url) as connection:
             stats = write_schemes(connection, prepared, embedder, force=force)
     except EmbeddingError as error:
         print(error, file=sys.stderr)
