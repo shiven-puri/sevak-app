@@ -1,0 +1,24 @@
+id: punjab-crm
+# Enable after modelling the machinery component and applicant categories, including
+# registered farmer groups. The documents and limits vary by category and component.
+is_active: false
+name:
+  en: "Punjab Crop Residue Management Subsidy"
+  hi: "पंजाब फसल अवशेष प्रबंधन सब्सिडी"
+  pa: "ਪੰਜਾਬ ਫ਼ਸਲ ਦੀ ਰਹਿੰਦ-ਖੂੰਹਦ ਪ੍ਰਬੰਧਨ ਸਬਸਿਡੀ"
+short_summary:
+  en: "Assistance for machinery that manages crop residue, including paddy straw."
+  hi: "धान की पराली समेत फसल अवशेष के प्रबंधन की मशीनों के लिए सहायता।"
+  pa: "ਝੋਨੇ ਦੀ ਪਰਾਲੀ ਸਮੇਤ ਫ਼ਸਲ ਦੀ ਰਹਿੰਦ-ਖੂੰਹਦ ਸੰਭਾਲਣ ਵਾਲੀਆਂ ਮਸ਼ੀਨਾਂ ਲਈ ਸਹਾਇਤਾ।"
+benefit_summary:
+  en: "Individual buyers may receive 50% of the machinery cost, subject to the limit for each machine. Custom Hiring Centres have separate terms."
+  hi: "व्यक्तिगत खरीदारों को मशीन की तय सीमा के अधीन लागत की 50% सहायता मिल सकती है। कस्टम हायरिंग केंद्रों की शर्तें अलग हैं।"
+  pa: "ਵਿਅਕਤੀਗਤ ਖਰੀਦਦਾਰਾਂ ਨੂੰ ਮਸ਼ੀਨ ਲਈ ਤੈਅ ਹੱਦ ਅਧੀਨ ਕੀਮਤ ਦੀ 50% ਸਹਾਇਤਾ ਮਿਲ ਸਕਦੀ ਹੈ। ਕਸਟਮ ਹਾਇਰਿੰਗ ਕੇਂਦਰਾਂ ਦੀਆਂ ਸ਼ਰਤਾਂ ਵੱਖਰੀਆਂ ਹਨ।"
+apply_url: "https://agrimachinerypb.com/Home/Notices"
+department: "Punjab Department of Agriculture & Farmers Welfare"
+eligible_states: [PB]
+extra_rules: {}
+required_documents: []
+source_name: "Crop Residue Management Operational Guidelines 2026, sections 5.1 and 5.2"
+source_url: "https://agrimachinerypb.com/filies/CRM_Guidelines_2026-27.pdf"
+verified_at: "2026-12-25"

@@ -1,0 +1,24 @@
+id: punjab-crop-diversification
+# Punjab implementation of a programme that also covers other states.
+# Enable after confirming the approved district interventions, blocks, and crops.
+is_active: false
+name:
+  en: "Crop Diversification Programme in Punjab"
+  hi: "पंजाब में फसल विविधीकरण कार्यक्रम"
+  pa: "ਪੰਜਾਬ ਵਿੱਚ ਫ਼ਸਲੀ ਵਿਭਿੰਨਤਾ ਪ੍ਰੋਗਰਾਮ"
+short_summary:
+  en: "Support for shifting some paddy acreage to alternative crops in selected areas."
+  hi: "चुने हुए क्षेत्रों में धान के कुछ रकबे पर दूसरी फसलें उगाने के लिए सहायता।"
+  pa: "ਚੁਣੇ ਹੋਏ ਇਲਾਕਿਆਂ ਵਿੱਚ ਝੋਨੇ ਦੇ ਕੁਝ ਰਕਬੇ ਉੱਤੇ ਬਦਲਵੀਆਂ ਫ਼ਸਲਾਂ ਉਗਾਉਣ ਲਈ ਸਹਾਇਤਾ।"
+benefit_summary:
+  en: "Support depends on the activity approved for the area. Contact the local agriculture office for the applicable terms."
+  hi: "सहायता क्षेत्र में स्वीकृत गतिविधि पर निर्भर है। लागू शर्तों के लिए स्थानीय कृषि कार्यालय से संपर्क करें।"
+  pa: "ਸਹਾਇਤਾ ਇਲਾਕੇ ਲਈ ਮਨਜ਼ੂਰ ਕੀਤੀ ਗਤੀਵਿਧੀ ਉੱਤੇ ਨਿਰਭਰ ਕਰਦੀ ਹੈ। ਲਾਗੂ ਸ਼ਰਤਾਂ ਲਈ ਸਥਾਨਕ ਖੇਤੀਬਾੜੀ ਦਫ਼ਤਰ ਨਾਲ ਸੰਪਰਕ ਕਰੋ।"
+apply_url: null
+department: "Punjab Department of Agriculture & Farmers Welfare"
+eligible_states: [PB]
+extra_rules: {}
+required_documents: []
+source_name: "PM-RKVY Guidelines, section B.8, Crop Diversification Programme"
+source_url: "https://eudyan.hp.gov.in/cms/media/cuml02y3/pm-rkvy-guidelines-as-on-14-11-2024.pdf#page=131"
+verified_at: "2026-12-25"

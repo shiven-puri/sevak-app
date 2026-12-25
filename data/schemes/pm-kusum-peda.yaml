@@ -1,0 +1,24 @@
+id: pm-kusum-peda
+# The prior Punjab round closed on 31 August 2025. Enable after PEDA confirms
+# a new round and its block, water source, and irrigation criteria are modelled.
+is_active: false
+name:
+  en: "PM-KUSUM Component B (PEDA standalone pumps)"
+  hi: "पीएम-कुसुम घटक बी (पेडा के स्वतंत्र सौर पंप)"
+  pa: "ਪੀਐੱਮ-ਕੁਸੁਮ ਭਾਗ ਬੀ (ਪੇਡਾ ਦੇ ਵੱਖਰੇ ਸੂਰਜੀ ਪੰਪ)"
+short_summary:
+  en: "Standalone solar irrigation pumps administered by PEDA in Punjab."
+  hi: "पंजाब में पेडा के ज़रिए बिजली ग्रिड से अलग सौर सिंचाई पंप।"
+  pa: "ਪੰਜਾਬ ਵਿੱਚ ਪੇਡਾ ਰਾਹੀਂ ਬਿਜਲੀ ਗਰਿੱਡ ਤੋਂ ਵੱਖਰੇ ਸੂਰਜੀ ਸਿੰਚਾਈ ਪੰਪ।"
+benefit_summary:
+  en: "The previous round offered a subsidy on standalone solar pumps. Check PEDA for a new application notice and its terms."
+  hi: "पिछले दौर में स्वतंत्र सौर पंपों पर सब्सिडी दी गई थी। नए आवेदन और उसकी शर्तों के लिए पेडा की सूचना देखें।"
+  pa: "ਪਿਛਲੇ ਗੇੜ ਵਿੱਚ ਵੱਖਰੇ ਸੂਰਜੀ ਪੰਪਾਂ ਉੱਤੇ ਸਬਸਿਡੀ ਦਿੱਤੀ ਗਈ ਸੀ। ਨਵੀਂ ਅਰਜ਼ੀ ਅਤੇ ਉਸ ਦੀਆਂ ਸ਼ਰਤਾਂ ਲਈ ਪੇਡਾ ਦਾ ਨੋਟਿਸ ਵੇਖੋ।"
+apply_url: null
+department: "Punjab Energy Development Agency"
+eligible_states: [PB]
+extra_rules: {}
+required_documents: []
+source_name: "PEDA PM-KUSUM scheme status, Component B"
+source_url: "https://www.peda.gov.in/pm-kusum.php"
+verified_at: "2026-12-25"

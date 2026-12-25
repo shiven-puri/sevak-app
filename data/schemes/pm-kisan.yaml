@@ -1,0 +1,35 @@
+id: pm-kisan
+# Enable after the evaluator can check cultivable land in the family's land records
+# and the family-level exclusions in sections 4 and 5 of the revised guidelines.
+# The current individual ownership and government employment flags are insufficient.
+is_active: false
+name:
+  en: "PM-KISAN Samman Nidhi"
+  hi: "पीएम-किसान सम्मान निधि"
+  pa: "ਪੀਐੱਮ-ਕਿਸਾਨ ਸਨਮਾਨ ਨਿਧੀ"
+short_summary:
+  en: "Income support for eligible farmer families with cultivable land in their land records."
+  hi: "भूमि अभिलेखों में खेती योग्य भूमि वाले पात्र किसान परिवारों के लिए आय सहायता।"
+  pa: "ਜ਼ਮੀਨੀ ਰਿਕਾਰਡ ਵਿੱਚ ਖੇਤੀਯੋਗ ਜ਼ਮੀਨ ਵਾਲੇ ਯੋਗ ਕਿਸਾਨ ਪਰਿਵਾਰਾਂ ਲਈ ਆਮਦਨ ਸਹਾਇਤਾ।"
+benefit_summary:
+  en: "₹6,000 per year in three installments of ₹2,000 by direct bank transfer."
+  hi: "सीधे बैंक खाते में ₹2,000 की तीन किस्तों में सालाना ₹6,000।"
+  pa: "ਸਿੱਧੇ ਬੈਂਕ ਖਾਤੇ ਵਿੱਚ ₹2,000 ਦੀਆਂ ਤਿੰਨ ਕਿਸ਼ਤਾਂ ਰਾਹੀਂ ਸਾਲਾਨਾ ₹6,000।"
+apply_url: "https://pmkisan.gov.in/"
+department: "Ministry of Agriculture & Farmers Welfare"
+eligible_states: null
+extra_rules: {}
+required_documents:
+  - id: aadhaar
+    required: true
+    label:
+      en: "Aadhaar card"
+      hi: "आधार कार्ड"
+      pa: "ਆਧਾਰ ਕਾਰਡ"
+    note:
+      en: "Check the official portal for e-KYC options."
+      hi: "ई-केवाईसी के विकल्प आधिकारिक पोर्टल पर देखें।"
+      pa: "ਈ-ਕੇਵਾਈਸੀ ਦੇ ਵਿਕਲਪ ਸਰਕਾਰੀ ਪੋਰਟਲ ਉੱਤੇ ਵੇਖੋ।"
+source_name: "PM-KISAN Operational Guidelines, revised 29 March 2020"
+source_url: "https://pmkisan.gov.in/Documents/RevisedPM-KISANOperationalGuidelines%28English%29.pdf"
+verified_at: "2026-12-25"

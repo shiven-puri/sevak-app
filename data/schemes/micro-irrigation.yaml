@@ -1,0 +1,24 @@
+id: micro-irrigation
+# Enable after checking prior assistance for the same plot and the applicable
+# installation and approval rules. The supported area is not total land owned.
+is_active: false
+name:
+  en: "Punjab Micro-Irrigation Subsidy (Per Drop More Crop)"
+  hi: "पंजाब सूक्ष्म सिंचाई सब्सिडी (पर ड्रॉप मोर क्रॉप)"
+  pa: "ਪੰਜਾਬ ਸੂਖਮ ਸਿੰਚਾਈ ਸਬਸਿਡੀ (ਪਰ ਡਰਾਪ ਮੋਰ ਕਰਾਪ)"
+short_summary:
+  en: "Assistance for drip and sprinkler irrigation under Per Drop More Crop."
+  hi: "पर ड्रॉप मोर क्रॉप के तहत टपक और फव्वारा सिंचाई के लिए सहायता।"
+  pa: "ਪਰ ਡਰਾਪ ਮੋਰ ਕਰਾਪ ਅਧੀਨ ਤੁਪਕਾ ਅਤੇ ਫੁਹਾਰਾ ਸਿੰਚਾਈ ਲਈ ਸਹਾਇਤਾ।"
+benefit_summary:
+  en: "Punjab lists assistance of 45% of the applicable unit cost and 55% for small and marginal farmers under this programme."
+  hi: "इस कार्यक्रम में पंजाब तय इकाई लागत की 45% सहायता और लघु व सीमांत किसानों के लिए 55% सहायता बताता है।"
+  pa: "ਇਸ ਪ੍ਰੋਗਰਾਮ ਅਧੀਨ ਪੰਜਾਬ ਵੱਲੋਂ ਲਾਗੂ ਮਿਆਰੀ ਲਾਗਤ ਦੀ 45% ਅਤੇ ਛੋਟੇ ਤੇ ਸੀਮਾਂਤ ਕਿਸਾਨਾਂ ਲਈ 55% ਸਹਾਇਤਾ ਦਰਜ ਹੈ।"
+apply_url: "https://dswc.punjab.gov.in/contents/micro-irrigation-page.html"
+department: "Punjab Department of Soil and Water Conservation"
+eligible_states: [PB]
+extra_rules: {}
+required_documents: []
+source_name: "Punjab Department of Soil and Water Conservation programmes, Per Drop More Crop"
+source_url: "https://dswc.punjab.gov.in/contents/programmes.html"
+verified_at: "2026-12-25"
