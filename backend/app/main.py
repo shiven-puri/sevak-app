@@ -1,17 +1,19 @@
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from backend.app.config import Settings
 from backend.app.db import DatabaseUnavailable, SchemeDatabase
 from backend.app.models import DocumentItem, LanguageCode
 from backend.app.providers.gemini import GeminiClient
 from backend.app.providers.gemini_http import GeminiError
+from backend.app.providers.sarvam import SarvamSpeech
+from backend.app.providers.speech import AUDIO_EXTENSIONS, SpeechUnavailable, STTProvider, Transcript, TTSProvider
 from backend.app.query import QueryRequest, QueryResponse, localized_documents, run_query
 
 
@@ -43,6 +45,17 @@ class SchemeChecklist(BaseModel):
     documents: list[DocumentItem]
 
 
+class TTSRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2500)]
+    language: LanguageCode
+
+
+def speech_fallback(code: str, fallback: str) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"code": code, "fallback": fallback}, headers={"Cache-Control": "no-store"})
+
+
 def error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={
         "error": {"code": code, "message": message, "details": {}},
@@ -52,11 +65,19 @@ def error_response(status_code: int, code: str, message: str) -> JSONResponse:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings()
     database = SchemeDatabase(settings.database_url)
+    speech = SarvamSpeech(settings.sarvam_api_key, settings.sarvam_timeout_seconds) if settings.sarvam_api_key else None
+    stt_provider: STTProvider | None = speech
+    tts_provider: TTSProvider | None = speech
+    provider_names = {
+        "stt_provider": stt_provider.name if stt_provider else "unavailable",
+        "tts_provider": tts_provider.name if tts_provider else "unavailable",
+    }
     app = FastAPI(title="Punjab Kisan Sahayak")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
         allow_methods=["GET", "POST"],
+        expose_headers=["X-TTS-Provider"],
     )
 
     @app.exception_handler(DatabaseUnavailable)
@@ -77,8 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             database.check_ready()
         except DatabaseUnavailable:
             response.status_code = 503
-            return HealthStatus(status="unavailable", db_connected=False)
-        return HealthStatus(status="ok", db_connected=True)
+            return HealthStatus(status="unavailable", db_connected=False, **provider_names)
+        return HealthStatus(status="ok", db_connected=True, **provider_names)
 
     @app.get("/api/v1/schemes", response_model=SchemeList)
     def list_schemes(lang: LanguageCode = "en") -> SchemeList:
@@ -95,6 +116,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/query", response_model=QueryResponse)
     def query(request: QueryRequest) -> QueryResponse:
         return run_query(request, database, GeminiClient.from_settings(settings))
+
+    @app.post("/api/v1/stt", response_model=Transcript)
+    async def stt(
+        response: Response, audio: Annotated[UploadFile, File()],
+        language_hint: Annotated[LanguageCode | None, Form()] = None,
+    ) -> Transcript | JSONResponse:
+        content_type = (audio.content_type or "").split(";", 1)[0].strip().lower()
+        if content_type not in AUDIO_EXTENSIONS:
+            return error_response(415, "INVALID_INPUT", "Upload a WebM, WAV, or MP4 audio file.")
+        if audio.size is not None and audio.size > settings.max_audio_bytes:
+            return error_response(413, "INVALID_INPUT", "The audio file exceeds the upload limit.")
+        clip = await audio.read(settings.max_audio_bytes + 1)
+        if not clip:
+            return error_response(422, "INVALID_INPUT", "The audio file is empty.")
+        if len(clip) > settings.max_audio_bytes:
+            return error_response(413, "INVALID_INPUT", "The audio file exceeds the upload limit.")
+        if stt_provider is None:
+            return speech_fallback("STT_UNAVAILABLE", "browser_web_speech")
+        try:
+            result = await stt_provider.transcribe(clip, content_type, language_hint)
+        except SpeechUnavailable:
+            return speech_fallback("STT_UNAVAILABLE", "browser_web_speech")
+        response.headers["Cache-Control"] = "no-store"
+        return result
+
+    @app.post("/api/v1/tts", response_class=Response,
+              responses={200: {"content": {"audio/wav": {}}}, 503: {"content": {"application/json": {}}}})
+    async def tts(request: TTSRequest) -> Response:
+        if tts_provider is None:
+            return speech_fallback("TTS_UNAVAILABLE", "browser_speech_synthesis")
+        try:
+            audio = await tts_provider.synthesize(request.text, request.language)
+        except SpeechUnavailable:
+            return speech_fallback("TTS_UNAVAILABLE", "browser_speech_synthesis")
+        return Response(audio, media_type="audio/wav", headers={"X-TTS-Provider": tts_provider.name, "Cache-Control": "no-store"})
 
     return app
 

@@ -173,7 +173,7 @@ Core hybrid SQL + RAG endpoint. Stateless: client sends `farmer_profile` from `l
 ### `POST /api/v1/stt`
 Optional server-side speech-to-text endpoint (used when Sarvam AI is enabled).
 - **Request:** `multipart/form-data`
-  - `audio`: audio file (`audio/webm`, `audio/wav`, `audio/mp4`, max 10 MB, max ~60s)
+  - `audio`: audio file (`audio/webm`, `audio/wav`, `audio/mp4`, max 10 MiB by default, max 30 seconds for Sarvam REST)
   - `language_hint`: `en` | `hi` | `pa` (optional)
 - **Response `200`:**
 ```json
@@ -189,6 +189,7 @@ Optional server-side speech-to-text endpoint (used when Sarvam AI is enabled).
 
 ### `POST /api/v1/tts`
 Optional server-side text-to-speech endpoint (used when Sarvam AI is enabled).
+- `text` must contain 1–2,500 characters after trimming whitespace.
 - **Request body:**
 ```json
 {
