@@ -24,8 +24,8 @@
 ### Starter Schemes (5 Verified Schemes)
 1. **PM-KISAN** (`pm-kisan`) — Direct income support for eligible landholding farmer families.
 2. **Punjab Crop Residue Management (CRM) Subsidy** (`punjab-crm`) — Subsidy for paddy straw management machinery/equipment.
-3. **Punjab Crop Diversification Grant** (`punjab-crop-diversification`) — Financial incentive for shifting area away from paddy to alternative crops.
-4. **PM-KUSUM (PSPCL Solar Pumps)** (`pm-kusum-pspcl`) — Solar-powered irrigation pump subsidy coordinated via PSPCL.
+3. **Crop Diversification Programme in Punjab** (`punjab-crop-diversification`) — Support for shifting acreage away from paddy in selected areas.
+4. **PM-KUSUM Component B** (`pm-kusum-peda`) — Standalone solar irrigation pumps administered by PEDA in Punjab.
 5. **Micro-Irrigation Subsidy** (`micro-irrigation`) — Subsidy for drip and sprinkler irrigation systems.
 
 ## 4. Functional Requirements

@@ -43,7 +43,7 @@ Run against test Supabase schema (or local pgvector Postgres):
 At least 9 golden prompts (3 `en`, 3 `hi`, 3 `pa`) covering:
 1. Paddy straw subsidy in Punjabi (`pa`) → retrieves `punjab-crm`, responds in Gurmukhi, no hallucinated amounts.
 2. Small farmer income support in Hindi (`hi`) → checks `pm-kisan`, surfaces missing tax/govt facts.
-3. Solar pump subsidy in English (`en`) → matches `pm-kusum-pspcl`.
+3. Solar pump subsidy in English (`en`) → explains PEDA Component B and reports the verified application status. Tests requiring an active scheme use a fixture with an open round.
 4. Out-of-state farmer (`state = "UP"`) asking about Punjab-only schemes → excludes Punjab-only schemes deterministically.
 5. Income tax payer asking about PM-KISAN → excludes `pm-kisan` deterministically.
 6. Follow-up turn answering a missing fact chip → transitions scheme from `potentially_eligible` to `eligible` or `ineligible`.

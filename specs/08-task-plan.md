@@ -6,7 +6,8 @@
 1. Build only the scope listed in that step.
 2. Run the step's **Verify** command(s) locally.
 3. Tick `- [x]` in this file.
-4. `git add .` → `git commit -m "<message>"` → `git push` (triggers GitHub Actions CI).
+4. List the exact files and changes, report the checks for sensitive material, and wait for the developer's approval.
+5. Stage only the reviewed files, commit, and push to GitHub to trigger CI.
 
 ---
 
@@ -33,12 +34,15 @@
   - Scope: `backend/requirements.txt` (minimal deps), `backend/app/models.py` (`FarmerProfile`, `MissingFact`, `SchemeMatch`, `DocumentItem`, `Citation`, `LanguageCode`), `backend/app/config.py` (reads `.env`).
   - Verify: `python -c "from backend.app.models import FarmerProfile; print('OK')"` runs cleanly inside `.venv`.
   - Commit: `feat(backend): scaffold app config and pydantic schemas`
-- [ ] **1.2 Create verified starter scheme data (5 YAML + 5 Markdown files)**
-  - Scope: `data/schemes/*.yaml` and `data/docs/*.md` for:
+- [x] **1.2a Add official source summaries for the five starter schemes**
+  - Scope: `data/docs/*.md` summaries with official links, programme scope and application caveats.
+  - Verify: All five files use the ingestion section headings and cite official sources.
+- [ ] **1.2b Create verified starter eligibility data (5 YAML files)**
+  - Scope: `data/schemes/*.yaml` for:
     1. `pm-kisan`
     2. `punjab-crm`
     3. `punjab-crop-diversification`
-    4. `pm-kusum-pspcl`
+    4. `pm-kusum-peda`
     5. `micro-irrigation`
   - Verify: Every YAML has `en`/`hi`/`pa` labels, `source_url`, and `verified_at`.
   - Commit: `feat(data): add 5 verified Punjab starter schemes (yaml + docs)`

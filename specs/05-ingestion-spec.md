@@ -9,13 +9,13 @@ data/
 │   ├── pm-kisan.yaml
 │   ├── punjab-crm.yaml
 │   ├── punjab-crop-diversification.yaml
-│   ├── pm-kusum-pspcl.yaml
+│   ├── pm-kusum-peda.yaml
 │   └── micro-irrigation.yaml
 └── docs/                     # Source text for pgvector RAG chunks (Markdown or PDF)
     ├── pm-kisan.md
     ├── punjab-crm.md
     ├── punjab-crop-diversification.md
-    ├── pm-kusum-pspcl.md
+    ├── pm-kusum-peda.md
     └── micro-irrigation.md
 ```
 

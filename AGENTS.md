@@ -18,10 +18,11 @@ Voice-first, cross-lingual assistant helping rural farmers in Punjab discover an
 ## Scope (MVP)
 - **Target users:** Farmers in Punjab.
 - **Languages:** English (`en`), Hindi (`hi`), Punjabi (`pa`).
-- **Starter schemes:** PM-KISAN, Punjab CRM (Crop Residue Management) Subsidy, Punjab Crop Diversification Grant, PM-KUSUM (PSPCL solar pumps), Micro-Irrigation Subsidy.
+- **Starter schemes:** PM-KISAN, Punjab CRM (Crop Residue Management) Subsidy, Punjab Crop Diversification Programme, PM-KUSUM Component B (PEDA standalone solar pumps), Micro-Irrigation Subsidy.
 
 ## Engineering Rules
 - Always keep secrets/API keys in `.env` (never hardcode keys or commit `.env`).
-- Always explain architectural steps briefly before making large edits so the developer learns while building.
+- For each step, explain what is changing, why it matters, and how it will be implemented and verified.
+- Before any commit or push, summarize the exact changes and the checks for sensitive material. Wait for the developer to review and approve the commit and push.
 - Prefer clean, minimal dependencies and small, testable modules.
 - When updating database tables, keep structured eligibility columns in `schemes` and vector embeddings in `scheme_chunks` (`pgvector` HNSW cosine index).
