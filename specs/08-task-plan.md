@@ -77,7 +77,7 @@
   - Scope: `backend/app/providers/gemini.py` following [04-pipeline-and-providers.md](04-pipeline-and-providers.md).
   - Verify: Unit tests with mocked Gemini responses + 1 live smoke test extracting facts from a Punjabi query.
   - Commit: `feat(gemini): add extraction, embedding, and grounded generation client`
-- [ ] **3.3 Wire `POST /api/v1/query` (full Hybrid SQL + RAG)**
+- [x] **3.3 Wire `POST /api/v1/query` (full Hybrid SQL + RAG)**
   - Scope: Connect Call #1 → merge profile → SQL `WHERE` + `extra_rules` → scoped `pgvector` search (skip if 0 eligible) → Call #2 grounded response.
   - Verify: Integration test confirms chunks from `ineligible` schemes are **never** returned; test missing-fact follow-up transition.
   - Commit: `feat(api): implement hybrid SQL and pgvector /query endpoint`

@@ -10,6 +10,9 @@ from pydantic import BaseModel
 from backend.app.config import Settings
 from backend.app.db import DatabaseUnavailable, SchemeDatabase
 from backend.app.models import DocumentItem, LanguageCode
+from backend.app.providers.gemini import GeminiClient
+from backend.app.providers.gemini_http import GeminiError
+from backend.app.query import QueryRequest, QueryResponse, localized_documents, run_query
 
 
 class HealthStatus(BaseModel):
@@ -53,12 +56,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
     )
 
     @app.exception_handler(DatabaseUnavailable)
     async def database_error(_request: Request, _error: DatabaseUnavailable) -> JSONResponse:
         return error_response(503, "DB_UNAVAILABLE", "The scheme database is temporarily unavailable.")
+
+    @app.exception_handler(GeminiError)
+    async def gemini_error(_request: Request, _error: GeminiError) -> JSONResponse:
+        return error_response(503, "LLM_UNAVAILABLE", "The language service is temporarily unavailable.")
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(_request: Request, _error: RequestValidationError) -> JSONResponse:
@@ -83,16 +90,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if row is None:
             return error_response(404, "SCHEME_NOT_FOUND", "The requested scheme was not found.")
 
-        documents = [
-            DocumentItem(
-                id=item["id"],
-                required=item["required"],
-                label=item["label"][lang],
-                note=item["note"][lang] if item.get("note") is not None else None,
-            )
-            for item in row["required_documents"]
-        ]
-        return SchemeChecklist(**row, documents=documents)
+        return SchemeChecklist(**row, documents=localized_documents(row["required_documents"], lang))
+
+    @app.post("/api/v1/query", response_model=QueryResponse)
+    def query(request: QueryRequest) -> QueryResponse:
+        return run_query(request, database, GeminiClient.from_settings(settings))
 
     return app
 

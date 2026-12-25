@@ -1,9 +1,14 @@
+import json
+from contextlib import nullcontext
+from decimal import Decimal
+from typing import Any
+
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from pydantic import SecretStr
 
-from backend.app.models import LanguageCode
+from backend.app.models import FarmerProfile, LanguageCode
 
 
 class DatabaseUnavailable(RuntimeError):
@@ -21,13 +26,19 @@ class SchemeDatabase:
     def __init__(self, database_url: SecretStr | None):
         self._database_url = database_url
 
-    def _read(self, query: str, params: tuple[str, ...] = ()) -> list[dict]:
+    def _read(
+        self, query: str, params: tuple[Any, ...] | dict[str, Any] = (), *, use_vector: bool = False,
+    ) -> list[dict]:
         if self._database_url is None:
             raise DatabaseUnavailable
         try:
-            with connect_database(self._database_url) as connection, connection.cursor(row_factory=dict_row) as cursor:
-                cursor.execute(query, params)
-                return cursor.fetchall()
+            with connect_database(self._database_url) as connection:
+                with connection.transaction() if use_vector else nullcontext():
+                    with connection.cursor(row_factory=dict_row) as cursor:
+                        if use_vector:
+                            cursor.execute("SET LOCAL search_path = public, extensions")
+                        cursor.execute(query, params)
+                        return cursor.fetchall()
         except psycopg.Error:
             raise DatabaseUnavailable from None
 
@@ -53,3 +64,49 @@ class SchemeDatabase:
             WHERE id = %s AND is_active
         """, (lang, scheme_id))
         return rows[0] if rows else None
+
+    def eligibility_rows(self, profile: FarmerProfile) -> list[dict]:
+        facts = profile.model_dump()
+        if profile.land_acres is not None:
+            facts["land_acres"] = Decimal(str(profile.land_acres))
+        # Return the SQL decision alongside each active row so failures are counted
+        # without including them in the retrieval candidates.
+        return self._read("""
+            WITH candidates AS (
+                SELECT id FROM public.schemes
+                WHERE is_active
+                  AND (eligible_states IS NULL OR %(state)s::text IS NULL
+                       OR %(state)s::text = ANY(eligible_states))
+                  AND (min_land_acres IS NULL OR %(land_acres)s::numeric IS NULL
+                       OR %(land_acres)s::numeric >= min_land_acres)
+                  AND (max_land_acres IS NULL OR %(land_acres)s::numeric IS NULL
+                       OR %(land_acres)s::numeric <= max_land_acres)
+                  AND (eligible_crops IS NULL OR %(crops)s::text[] IS NULL
+                       OR cardinality(%(crops)s::text[]) = 0 OR eligible_crops && %(crops)s::text[])
+                  AND (requires_land_ownership IS NOT TRUE OR %(owns_land)s::boolean IS NULL
+                       OR %(owns_land)s::boolean IS TRUE)
+                  AND (excludes_income_tax_payers IS NOT TRUE OR %(is_income_tax_payer)s::boolean IS NULL
+                       OR %(is_income_tax_payer)s::boolean IS FALSE)
+                  AND (excludes_govt_employees IS NOT TRUE OR %(is_govt_employee)s::boolean IS NULL
+                       OR %(is_govt_employee)s::boolean IS FALSE)
+            )
+            SELECT schemes.*, candidates.id IS NOT NULL AS passes_sql
+            FROM public.schemes AS schemes LEFT JOIN candidates USING (id)
+            WHERE schemes.is_active
+            ORDER BY schemes.id
+        """, facts)
+
+    def search_chunks(self, scheme_ids: list[str], embedding: list[float], model: str) -> list[dict]:
+        if not scheme_ids:
+            return []
+        vector = json.dumps(embedding)
+        return self._read("""
+            SELECT chunks.id, chunks.scheme_id, chunks.section, chunks.title, chunks.content,
+                   1 - (chunks.embedding <=> %(vector)s::vector(768)) AS similarity
+            FROM public.scheme_chunks AS chunks
+            JOIN public.schemes AS schemes ON schemes.id = chunks.scheme_id
+            WHERE schemes.is_active AND chunks.scheme_id = ANY(%(scheme_ids)s::text[])
+              AND chunks.metadata ->> 'embedding_model' = %(model)s::text
+            ORDER BY chunks.embedding <=> %(vector)s::vector(768)
+            LIMIT 6
+        """, {"scheme_ids": scheme_ids, "vector": vector, "model": model.removeprefix("models/")}, use_vector=True)

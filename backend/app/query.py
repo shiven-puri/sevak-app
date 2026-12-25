@@ -1,0 +1,140 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from backend.app.db import SchemeDatabase
+from backend.app.eligibility import SchemeRules, evaluate_eligibility, merge_profiles
+from backend.app.models import Citation, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
+from backend.app.providers.gemini import GeminiClient, GroundingChunk
+
+
+class QueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3000)]
+    ui_language: LanguageCode = "en"
+    farmer_profile: FarmerProfile = Field(default_factory=FarmerProfile)
+
+
+class QueryResponse(BaseModel):
+    response_language: LanguageCode
+    normalized_query_en: str
+    farmer_profile: FarmerProfile
+    answer: str
+    eligible_schemes: list[SchemeMatch]
+    potentially_eligible_schemes: list[SchemeMatch]
+    ineligible_count: int
+    missing_facts: list[MissingFact]
+    citations: list[Citation]
+
+
+LANGUAGE_INDEX = {"en": 0, "hi": 1, "pa": 2}
+NO_MATCH = (
+    "I found no matching active schemes based on the information provided.",
+    "दी गई जानकारी के आधार पर कोई सक्रिय योजना नहीं मिली।",
+    "ਦਿੱਤੀ ਜਾਣਕਾਰੀ ਦੇ ਆਧਾਰ ਉੱਤੇ ਕੋਈ ਮਿਲਦੀ ਸਰਗਰਮ ਯੋਜਨਾ ਨਹੀਂ ਮਿਲੀ।",
+)
+FACT_PROMPTS = {
+    "state": ("Which state is your farm in?", "आपका खेत किस राज्य में है?", "ਤੁਹਾਡਾ ਖੇਤ ਕਿਹੜੇ ਸੂਬੇ ਵਿੱਚ ਹੈ?"),
+    "land_acres": ("How many acres do you farm?", "आप कितने एकड़ में खेती करते हैं?", "ਤੁਸੀਂ ਕਿੰਨੇ ਏਕੜ ਵਿੱਚ ਖੇਤੀ ਕਰਦੇ ਹੋ?"),
+    "crops": ("What crops do you grow?", "आप कौन सी फसलें उगाते हैं?", "ਤੁਸੀਂ ਕਿਹੜੀਆਂ ਫ਼ਸਲਾਂ ਉਗਾਉਂਦੇ ਹੋ?"),
+    "owns_land": ("Do you own the land?", "क्या ज़मीन आपकी है?", "ਕੀ ਜ਼ਮੀਨ ਤੁਹਾਡੀ ਆਪਣੀ ਹੈ?"),
+    "is_income_tax_payer": ("Do you pay income tax?", "क्या आप आयकर देते हैं?", "ਕੀ ਤੁਸੀਂ ਆਮਦਨ ਕਰ ਭਰਦੇ ਹੋ?"),
+    "is_govt_employee": ("Are you a government employee?", "क्या आप सरकारी कर्मचारी हैं?", "ਕੀ ਤੁਸੀਂ ਸਰਕਾਰੀ ਕਰਮਚਾਰੀ ਹੋ?"),
+    "applicant_type": ("What type of applicant are you?", "आप किस श्रेणी के आवेदक हैं?", "ਤੁਸੀਂ ਕਿਸ ਸ਼੍ਰੇਣੀ ਦੇ ਬਿਨੈਕਾਰ ਹੋ?"),
+    "has_existing_electric_pump": ("Do you have an electric pump?", "क्या आपके पास बिजली का पंप है?", "ਕੀ ਤੁਹਾਡੇ ਕੋਲ ਬਿਜਲੀ ਦਾ ਪੰਪ ਹੈ?"),
+    "wants_crop_diversification": ("Do you want to switch from paddy to another crop?", "क्या आप धान की जगह दूसरी फसल उगाना चाहते हैं?", "ਕੀ ਤੁਸੀਂ ਝੋਨੇ ਦੀ ਥਾਂ ਕੋਈ ਹੋਰ ਫ਼ਸਲ ਉਗਾਉਣਾ ਚਾਹੁੰਦੇ ਹੋ?"),
+    "has_aadhaar_seeded_bank": ("Is your bank account linked to Aadhaar?", "क्या आपका बैंक खाता आधार से जुड़ा है?", "ਕੀ ਤੁਹਾਡਾ ਬੈਂਕ ਖਾਤਾ ਆਧਾਰ ਨਾਲ ਜੁੜਿਆ ਹੈ?"),
+}
+APPLICANT_LABELS = {
+    "individual": ("Individual farmer", "व्यक्तिगत किसान", "ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ"),
+    "fpo": ("Farmer producer organisation", "किसान उत्पादक संगठन", "ਕਿਸਾਨ ਉਤਪਾਦਕ ਸੰਗਠਨ"),
+    "cooperative": ("Cooperative", "सहकारी समिति", "ਸਹਿਕਾਰੀ ਸਭਾ"),
+    "panchayat": ("Panchayat", "पंचायत", "ਪੰਚਾਇਤ"),
+}
+
+
+def localized_documents(items: list[dict], lang: LanguageCode) -> list[DocumentItem]:
+    return [
+        DocumentItem(id=item["id"], required=item["required"], label=item["label"][lang],
+                     note=item["note"][lang] if item.get("note") is not None else None)
+        for item in items
+    ]
+
+
+def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingFact]:
+    index = LANGUAGE_INDEX[lang]
+    by_field: dict[FarmerField, list[str]] = {}
+    for match in matches:
+        for field in match.missing_fields:
+            by_field.setdefault(field, []).append(match.id)
+
+    prompts = []
+    for field, scheme_ids in by_field.items():
+        kind: Literal["boolean", "number", "select", "text"]
+        if field == "applicant_type":
+            kind = "select"
+            options = [{"value": value, "label": labels[index]} for value, labels in APPLICANT_LABELS.items()]
+        elif field in ("state", "crops", "land_acres"):
+            kind = "number" if field == "land_acres" else "text"
+            options = []
+        else:
+            kind = "boolean"
+            options = [
+                {"value": False, "label": ("No", "नहीं", "ਨਹੀਂ")[index]},
+                {"value": True, "label": ("Yes", "हाँ", "ਹਾਂ")[index]},
+            ]
+        prompts.append(MissingFact(field=field, type=kind, options=options,
+                                   prompt=FACT_PROMPTS[field][index], scheme_ids=scheme_ids))
+    return prompts
+
+
+def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiClient) -> QueryResponse:
+    extracted = gemini.extract_facts(request.query, request.ui_language)
+    profile = merge_profiles(request.farmer_profile, extracted.extracted_facts)
+    lang = extracted.detected_language
+    eligible = []
+    potential = []
+    ineligible_count = 0
+
+    for row in database.eligibility_rows(profile):
+        if not row["passes_sql"]:
+            ineligible_count += 1
+            continue
+        rules = SchemeRules.model_validate({name: row[name] for name in SchemeRules.model_fields})
+        decision = evaluate_eligibility(profile, rules)
+        if decision is None:
+            continue
+        if decision.status == "ineligible":
+            ineligible_count += 1
+            continue
+        match = SchemeMatch(
+            id=row["id"], status=decision.status, name=row["name"][lang],
+            short_summary=row["short_summary"][lang], benefit_summary=row["benefit_summary"][lang],
+            apply_url=row["apply_url"], matched_criteria=decision.matched_criteria,
+            missing_fields=decision.missing_fields,
+            required_documents=localized_documents(row["required_documents"], lang),
+        )
+        (eligible if decision.status == "eligible" else potential).append(match)
+
+    matches = eligible + potential
+    answer = NO_MATCH[LANGUAGE_INDEX[lang]]
+    citations = []
+    if matches:
+        embedding = gemini.embed_query(extracted.normalized_query_en)
+        rows = database.search_chunks([match.id for match in matches], embedding, gemini.embeddings.model)
+        chunks = [GroundingChunk(row["id"], row["scheme_id"], row["title"], row["content"]) for row in rows]
+        grounded = gemini.generate_answer(request.query, lang, matches, chunks)
+        answer = grounded.answer
+        by_id = {row["id"]: row for row in rows}
+        for chunk_id in dict.fromkeys(grounded.citation_ids):
+            row = by_id[chunk_id]
+            citations.append(Citation(chunk_id=chunk_id, scheme_id=row["scheme_id"], title=row["title"],
+                                      section=row["section"], similarity=row["similarity"]))
+
+    return QueryResponse(
+        response_language=lang, normalized_query_en=extracted.normalized_query_en,
+        farmer_profile=profile, answer=answer, eligible_schemes=eligible,
+        potentially_eligible_schemes=potential, ineligible_count=ineligible_count,
+        missing_facts=_follow_ups(potential, lang), citations=citations,
+    )
