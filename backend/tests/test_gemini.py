@@ -1,0 +1,149 @@
+import io
+import json
+
+import pytest
+from pydantic import SecretStr
+
+from backend.app.config import Settings
+from backend.app.models import SchemeMatch
+from backend.app.providers import gemini_http
+from backend.app.providers.gemini import GeminiClient, GroundingChunk
+from backend.app.providers.gemini_http import GeminiError
+
+
+@pytest.fixture
+def client():
+    return GeminiClient.from_settings(Settings(
+        _env_file=None, gemini_api_key=SecretStr("fixture-credential"), gemini_model="fixture-flash",
+        gemini_embedding_model="fixture-embedding", embedding_dim=768,
+    ))
+
+
+def fake_response(monkeypatch, payload):
+    calls = []
+
+    def fake_open(request, *, timeout):
+        calls.append((request.full_url, json.loads(request.data)))
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(gemini_http, "urlopen", fake_open)
+    return calls
+
+
+def generated(value, *, finish_reason="STOP"):
+    return {"candidates": [{
+        "finishReason": finish_reason,
+        "content": {"parts": [{"text": json.dumps(value)}]},
+    }]}
+
+
+def test_extracts_validated_punjabi_facts_without_filling_unknowns(client, monkeypatch):
+    query = "ਮੇਰੇ ਕੋਲ ਤਿੰਨ ਏਕੜ ਹੈ। ਪਰਾਲੀ ਲਈ ਕਿਹੜੀ ਸਬਸਿਡੀ ਹੈ?"
+    calls = fake_response(monkeypatch, generated({
+        "extracted_facts": {"land_acres": 3}, "detected_language": "pa",
+        "normalized_query_en": "Subsidy for crop residue management on three acres", "intent": "find subsidy",
+    }))
+
+    result = client.extract_facts(query, "en")
+
+    assert result.detected_language == "pa"
+    assert result.extracted_facts.land_acres == 3
+    assert result.extracted_facts.owns_land is None
+    assert result.extracted_facts.state is None
+    assert result.extracted_facts.crops is None
+    endpoint, body = calls[0]
+    assert endpoint.endswith("/fixture-flash:generateContent")
+    assert json.loads(body["contents"][0]["parts"][0]["text"]) == {"query": query, "ui_language": "en"}
+    config = body["generationConfig"]
+    assert config["temperature"] == 0.0
+    assert config["responseMimeType"] == "application/json"
+    assert "extracted_facts" in config["responseJsonSchema"]["required"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"candidates": []},
+    generated({}, finish_reason="MAX_TOKENS"),
+    generated({"extracted_facts": {"owns_land": "false"}, "detected_language": "pa",
+               "normalized_query_en": "Land ownership", "intent": "check eligibility"}),
+    generated({"extracted_facts": {}, "detected_language": "fr",
+               "normalized_query_en": "Land ownership", "intent": "check eligibility"}),
+])
+def test_invalid_or_truncated_extraction_is_rejected(client, monkeypatch, payload):
+    fake_response(monkeypatch, payload)
+    with pytest.raises(GeminiError, match="invalid structured response"):
+        client.extract_facts("fixture query", "en")
+
+
+def test_query_embedding_uses_retrieval_query_and_normalizes(client, monkeypatch):
+    calls = fake_response(monkeypatch, {"embedding": {"values": [3, 4] + [0] * 766}})
+
+    assert client.embed_query("Crop residue subsidy") == [0.6, 0.8] + [0] * 766
+    endpoint, payload = calls[0]
+    assert endpoint.endswith("/fixture-embedding:embedContent")
+    assert payload["taskType"] == "RETRIEVAL_QUERY"
+    assert payload["outputDimensionality"] == 768
+    assert payload["content"]["parts"] == [{"text": "Crop residue subsidy"}]
+
+
+@pytest.fixture
+def groundwork():
+    schemes = [
+        SchemeMatch(id="crm", status="potentially_eligible", name="CRM", short_summary="", benefit_summary="",
+                    missing_fields=["applicant_type"]),
+        SchemeMatch(id="excluded", status="ineligible", name="Excluded", short_summary="", benefit_summary=""),
+    ]
+    return schemes, [GroundingChunk("crm::overview::01", "crm", "Overview", "Support for crop residue machinery.")]
+
+
+def test_answer_gets_sql_status_and_only_uses_supplied_passage_ids(client, monkeypatch, groundwork):
+    schemes, chunks = groundwork
+    answer = "ਮਸ਼ੀਨ ਲਈ ਸਹਾਇਤਾ ਮਿਲ ਸਕਦੀ ਹੈ। ਆਪਣੀ ਅਰਜ਼ੀ ਦੀ ਸ਼੍ਰੇਣੀ ਦੱਸੋ।"
+    calls = fake_response(monkeypatch, generated({"answer": answer, "citation_ids": [chunks[0].id]}))
+
+    result = client.generate_answer("Crop residue subsidy", "pa", schemes, chunks)
+
+    assert result.answer == answer
+    assert result.citation_ids == [chunks[0].id]
+    body = calls[0][1]
+    assert body["generationConfig"]["temperature"] == 0.2
+    payload = json.loads(body["contents"][0]["parts"][0]["text"])
+    assert payload["response_language"] == "pa"
+    assert payload["schemes"] == [{
+        "id": "crm", "name": "CRM", "status": "potentially_eligible", "missing_fields": ["applicant_type"],
+    }]
+    assert [passage["id"] for passage in payload["passages"]] == [chunks[0].id]
+
+
+def test_answer_rejects_an_invented_citation(client, monkeypatch, groundwork):
+    schemes, chunks = groundwork
+    fake_response(monkeypatch, generated({"answer": "An unsupported answer", "citation_ids": ["unknown"]}))
+    with pytest.raises(GeminiError, match="outside the supplied evidence"):
+        client.generate_answer("Crop residue subsidy", "en", schemes, chunks)
+
+
+def test_no_evidence_uses_localized_fallback_without_a_gemini_call(client, monkeypatch, groundwork):
+    calls = fake_response(monkeypatch, {})
+    schemes, _ = groundwork
+
+    result = client.generate_answer("Crop residue subsidy", "hi", schemes, [])
+
+    assert "सत्यापित" in result.answer
+    assert result.citation_ids == []
+    assert not calls
+
+
+def test_answer_disallows_ineligible_passages_before_calling_gemini(client, monkeypatch, groundwork):
+    calls = fake_response(monkeypatch, {})
+    schemes, _ = groundwork
+    bound = [GroundingChunk("excluded::overview::01", "excluded", "Overview", "Restricted by eligibility.")]
+    with pytest.raises(ValueError, match="eligible or potentially eligible"):
+        client.generate_answer("Crop residue subsidy", "en", schemes, bound)
+    assert not calls
+
+
+def test_empty_citations_use_fallback_instead_of_generated_claims(client, monkeypatch, groundwork):
+    schemes, chunks = groundwork
+    fake_response(monkeypatch, generated({"answer": "An unsupported claim", "citation_ids": []}))
+    result = client.generate_answer("Crop residue subsidy", "en", schemes, chunks)
+    assert "verified information" in result.answer
+    assert result.citation_ids == []

@@ -1,16 +1,14 @@
-import json
 from dataclasses import dataclass, field
 from math import hypot, isfinite
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
 
-API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+from backend.app.providers.gemini_http import GeminiError, post_json
+
 BATCH_SIZE = 64
 DOCUMENT_TASK = "RETRIEVAL_DOCUMENT"
+QUERY_TASK = "RETRIEVAL_QUERY"
 
 
-class EmbeddingError(RuntimeError):
+class EmbeddingError(GeminiError):
     pass
 
 
@@ -27,35 +25,35 @@ class GeminiEmbeddings:
         return vectors
 
     def _embed_batch(self, texts: list[str]) -> list[list[float]]:
-        model = self.model.removeprefix("models/")
-        requests = [
-            {
-                "model": f"models/{model}",
-                "content": {"parts": [{"text": text}]},
-                "taskType": DOCUMENT_TASK,
-                "outputDimensionality": self.dimensions,
-            }
-            for text in texts
-        ]
-        request = Request(
-            f"{API_URL}/{quote(model, safe='')}:batchEmbedContents",
-            data=json.dumps({"requests": requests}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        request.add_unredirected_header("x-goog-api-key", self.credential)
+        requests = [self._embedding_request(text, DOCUMENT_TASK) for text in texts]
         try:
-            with urlopen(request, timeout=30) as response:
-                embeddings = json.load(response)["embeddings"]
+            embeddings = self._post("batchEmbedContents", {"requests": requests})["embeddings"]
             if not isinstance(embeddings, list) or len(embeddings) != len(texts):
                 raise ValueError("Unexpected number of embeddings")
             return [self._normalize(item["values"]) for item in embeddings]
-        except HTTPError as error:
-            raise EmbeddingError(f"Gemini embedding request failed (HTTP {error.code}).") from None
-        except (URLError, TimeoutError):
-            raise EmbeddingError("Could not reach the Gemini embedding API.") from None
         except (KeyError, OverflowError, TypeError, ValueError):
             raise EmbeddingError("Gemini returned an invalid embedding response.") from None
+
+    def embed_query(self, normalized_query_en: str) -> list[float]:
+        try:
+            result = self._post("embedContent", self._embedding_request(normalized_query_en, QUERY_TASK))
+            return self._normalize(result["embedding"]["values"])
+        except (KeyError, OverflowError, TypeError, ValueError):
+            raise EmbeddingError("Gemini returned an invalid embedding response.") from None
+
+    def _embedding_request(self, text: str, task: str) -> dict:
+        return {
+            "model": f"models/{self.model.removeprefix('models/')}",
+            "content": {"parts": [{"text": text}]},
+            "taskType": task,
+            "outputDimensionality": self.dimensions,
+        }
+
+    def _post(self, operation: str, payload: dict) -> dict:
+        try:
+            return post_json(self.model, operation, payload, self.credential, purpose="embedding")
+        except GeminiError as error:
+            raise EmbeddingError(str(error)) from None
 
     def _normalize(self, values: list[float]) -> list[float]:
         if not isinstance(values, list) or len(values) != self.dimensions or any(

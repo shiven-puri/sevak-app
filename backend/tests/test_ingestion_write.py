@@ -8,7 +8,7 @@ import pytest
 
 from backend.app.ingestion import chunk_markdown, load_scheme
 from backend.app.ingestion_store import write_schemes
-from backend.app.providers import gemini_embeddings
+from backend.app.providers import gemini_http
 from backend.app.providers.gemini_embeddings import EmbeddingError, GeminiEmbeddings
 from scripts.ingest import ROOT, main
 
@@ -21,7 +21,7 @@ def test_gemini_batches_document_vectors_with_dimensions_and_normalizes(monkeypa
         batch = json.loads(request.data)["requests"]
         return io.BytesIO(json.dumps({"embeddings": [{"values": [3, 4]} for _ in batch]}).encode())
 
-    monkeypatch.setattr(gemini_embeddings, "urlopen", fake_open)
+    monkeypatch.setattr(gemini_http, "urlopen", fake_open)
     client = GeminiEmbeddings("gemini-embedding-001", 2, "fixture-credential")
     texts = [f"Document {i}" for i in range(65)]
 
@@ -42,7 +42,7 @@ def test_gemini_batches_document_vectors_with_dimensions_and_normalizes(monkeypa
 @pytest.mark.parametrize("values", [[1], [0, 0], [True, 1], [float("nan"), 1]])
 def test_gemini_rejects_malformed_vectors(monkeypatch, values):
     response = json.dumps({"embeddings": [{"values": values}]}).encode()
-    monkeypatch.setattr(gemini_embeddings, "urlopen", lambda *a, **kw: io.BytesIO(response))
+    monkeypatch.setattr(gemini_http, "urlopen", lambda *a, **kw: io.BytesIO(response))
     with pytest.raises(EmbeddingError, match="invalid embedding response"):
         GeminiEmbeddings("test-model", 2, "fixture-credential").embed_documents(["summary"])
 
@@ -51,7 +51,7 @@ def test_gemini_error_hides_upstream_response(monkeypatch):
     def fake_open(request, **kwargs):
         raise HTTPError(request.full_url, 429, "quota", None, io.BytesIO(b"private response"))
 
-    monkeypatch.setattr(gemini_embeddings, "urlopen", fake_open)
+    monkeypatch.setattr(gemini_http, "urlopen", fake_open)
     with pytest.raises(EmbeddingError, match=r"^Gemini embedding request failed \(HTTP 429\)\.$"):
         GeminiEmbeddings("test-model", 2, "fixture-credential").embed_documents(["summary"])
 
