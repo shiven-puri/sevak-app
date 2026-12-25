@@ -15,7 +15,7 @@
   - Scope: `git init`, `.gitignore` (ignore `.env`, `node_modules/`, `.venv/`, `__pycache__/`, `dist/`), `.env.example` matching [04-pipeline-and-providers.md](04-pipeline-and-providers.md).
   - Verify: `git status` shows no secrets/temp files; `AGENTS.md` and `specs/` are tracked.
   - Commit: `chore: init repo, gitignore, env template, and specs`
-- [ ] **0.2 Connect GitHub remote & push baseline**
+- [x] **0.2 Connect GitHub remote & push baseline**
   - Scope: Create empty GitHub repo, add `origin`, push `main`.
   - Verify: Repo visible on GitHub with `specs/01..08` and `AGENTS.md`.
   - Commit: *(no new commit, just `git push -u origin main`)*
@@ -29,7 +29,7 @@
 ---
 
 ## Phase 1 — Backend Foundation & Verified Starter Data
-- [ ] **1.1 Scaffold `backend/` & core Pydantic models**
+- [x] **1.1 Scaffold `backend/` & core Pydantic models**
   - Scope: `backend/requirements.txt` (minimal deps), `backend/app/models.py` (`FarmerProfile`, `MissingFact`, `SchemeMatch`, `DocumentItem`, `Citation`, `LanguageCode`), `backend/app/config.py` (reads `.env`).
   - Verify: `python -c "from backend.app.models import FarmerProfile; print('OK')"` runs cleanly inside `.venv`.
   - Commit: `feat(backend): scaffold app config and pydantic schemas`
