@@ -46,7 +46,7 @@
     5. `micro-irrigation`
   - Verify: Every YAML has `en`/`hi`/`pa` labels, `source_url`, and `verified_at`.
   - Commit: `feat(data): add 5 verified Punjab starter schemes (yaml + docs)`
-- [ ] **1.3 Implement deterministic eligibility evaluator + unit tests**
+- [x] **1.3 Implement deterministic eligibility evaluator + unit tests**
   - Scope: `backend/app/eligibility.py` (three-state `PASS`/`FAIL`/`UNKNOWN`, `extra_rules`, profile merge, land unit conversion) + `backend/tests/test_eligibility.py`.
   - Verify: `pytest backend/tests/test_eligibility.py` passes **100%** (zero network/LLM calls).
   - Commit: `feat(eligibility): add deterministic rule evaluator and truth-table tests`
