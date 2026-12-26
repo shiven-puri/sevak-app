@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
     branches: [main]
 
@@ -71,6 +70,11 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         working-directory: frontend
         run: npm ci
+
+      - name: Run frontend tests
+        if: steps.check.outputs.ready == 'true'
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend
         if: steps.check.outputs.ready == 'true'
