@@ -102,7 +102,7 @@
   - Scope: Grounded answer card, Play/Stop TTS button (`/api/v1/tts` → `speechSynthesis` fallback), citations toggle, Eligible vs Potentially Eligible scheme cards, one-tap missing-fact chips that re-query.
   - Verify: Answering a missing-fact chip updates `localStorage` profile and moves scheme status appropriately.
   - Commit: `feat(ui): add results view, TTS playback, and follow-up chips`
-- [ ] **4.4 Printable document checklist (`@media print`)**
+- [x] **4.4 Printable document checklist (`@media print`)**
   - Scope: Checklist view populated from `GET /api/v1/schemes/{id}/checklist`, interactive checkboxes, **"Print / Save PDF"** button, clean `@media print` CSS hiding chrome/buttons.
   - Verify: Browser print preview renders cleanly on 1 page in `en`, `hi`, and `pa`.
   - Commit: `feat(ui): add printable document checklist view`

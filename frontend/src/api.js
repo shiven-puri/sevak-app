@@ -28,6 +28,10 @@ export function askQuestion(query, language, profile) {
   })
 }
 
+export function getChecklist(schemeId, language, signal) {
+  return request(`/schemes/${encodeURIComponent(schemeId)}/checklist?lang=${encodeURIComponent(language)}`, { signal })
+}
+
 export function transcribeAudio(audio, signal) {
   const extension = audio.type.split(';')[0].split('/')[1] || 'webm'
   const form = new FormData()

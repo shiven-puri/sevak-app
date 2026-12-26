@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { askQuestion } from './api.js'
+import { Checklist } from './Checklist.jsx'
 import { copy, languages } from './i18n.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
@@ -13,6 +14,7 @@ function App() {
   const [profile, setProfile] = useState(readFarmerProfile)
   const [question, setQuestion] = useState('')
   const [result, setResult] = useState(null)
+  const [checklistScheme, setChecklistScheme] = useState(null)
   const [queryError, setQueryError] = useState(null)
   const [asking, setAsking] = useState(false)
   const requestPending = useRef(false)
@@ -162,7 +164,15 @@ function App() {
         </section>
 
         {result && (
-          <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp} />
+          <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp}
+            onChecklist={(scheme) => {
+              audio.stop()
+              setChecklistScheme(scheme)
+            }} />
+        )}
+        {checklistScheme && (
+          <Checklist scheme={checklistScheme} language={language} text={text.checklist}
+            onClose={() => setChecklistScheme(null)} />
         )}
         <section aria-labelledby="examples-heading">
           <h2 id="examples-heading" className="mb-3 text-xl font-bold text-[#143b2b]">{text.examplesHeading}</h2>

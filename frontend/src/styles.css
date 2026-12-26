@@ -98,3 +98,34 @@
   width: .85rem;
   height: 2px;
 }
+
+@media print {
+  body:has(.checklist-dialog[open]) {
+    background: white;
+  }
+
+  body:has(.checklist-dialog[open]) #root,
+  .checklist-dialog::backdrop {
+    display: none;
+  }
+
+  .checklist-dialog[open] {
+    position: static;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    color: black;
+  }
+
+  .checklist-print-box {
+    width: 1.1em;
+    height: 1.1em;
+    flex: none;
+    border: 1px solid black;
+    line-height: 1;
+    text-align: center;
+  }
+}

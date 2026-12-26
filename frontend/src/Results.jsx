@@ -45,19 +45,26 @@ function FollowUp({ fact, text, language, disabled, onFollowUp }) {
   )
 }
 
-function SchemeCards({ schemes, title, language, tone }) {
+function SchemeCards({ schemes, title, language, tone, text, busy, onChecklist }) {
   if (!schemes.length) return null
   return (
     <section className={panel}>
       <h2 className="mb-3 text-xl font-bold">{title}</h2>
-      <ul lang={language} data-result-language className="grid gap-3 sm:grid-cols-2">
+      <ul className="grid gap-3 sm:grid-cols-2">
         {schemes.map((scheme) => (
           <li key={scheme.id} className={`rounded-xl border p-4 ${tone}`}>
-            <h3 className="text-lg font-bold">{scheme.name}</h3>
-            <p className="mt-1">{scheme.short_summary}</p>
-            {scheme.benefit_summary && scheme.benefit_summary !== scheme.short_summary && (
-              <p className="mt-2 font-semibold">{scheme.benefit_summary}</p>
-            )}
+            <div lang={language} data-result-language>
+              <h3 className="text-lg font-bold">{scheme.name}</h3>
+              <p className="mt-1">{scheme.short_summary}</p>
+              {scheme.benefit_summary && scheme.benefit_summary !== scheme.short_summary && (
+                <p className="mt-2 font-semibold">{scheme.benefit_summary}</p>
+              )}
+            </div>
+            <button type="button" disabled={busy}
+              className="mt-2 min-h-12 cursor-pointer font-semibold underline disabled:opacity-50"
+              onClick={() => onChecklist(scheme)}>
+              {text.checklist.open}
+            </button>
           </li>
         ))}
       </ul>
@@ -65,7 +72,7 @@ function SchemeCards({ schemes, title, language, tone }) {
   )
 }
 
-export function Results({ result, text, audio, busy, onFollowUp }) {
+export function Results({ result, text, audio, busy, onFollowUp, onChecklist }) {
   const answerPanel = useRef(null)
   useEffect(() => {
     answerPanel.current?.scrollIntoView({ block: 'start' })
@@ -113,9 +120,9 @@ export function Results({ result, text, audio, busy, onFollowUp }) {
       )}
 
       <SchemeCards schemes={result.eligible_schemes ?? []} title={text.eligible} language={result.response_language}
-        tone="border-green-200 bg-green-50 text-green-900" />
+        tone="border-green-200 bg-green-50 text-green-900" text={text} busy={busy} onChecklist={onChecklist} />
       <SchemeCards schemes={result.potentially_eligible_schemes ?? []} title={text.potential} language={result.response_language}
-        tone="border-amber-200 bg-amber-50 text-amber-900" />
+        tone="border-amber-200 bg-amber-50 text-amber-900" text={text} busy={busy} onChecklist={onChecklist} />
     </div>
   )
 }
