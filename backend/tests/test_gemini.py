@@ -107,6 +107,38 @@ def test_query_embedding_uses_retrieval_query_and_normalizes(client, monkeypatch
     assert payload["content"]["parts"] == [{"text": "Crop residue subsidy"}]
 
 
+@pytest.mark.parametrize(("question", "transcript", "value"), [
+    ("Did anyone in the family pay tax?", "I did not pay income tax.", False),
+    ("क्या परिवार में किसी ने आयकर दिया?", "मैंने आयकर नहीं दिया।", False),
+    ("ਕੀ ਪਰਿਵਾਰ ਵਿੱਚ ਕਿਸੇ ਨੇ ਕਰ ਭਰਿਆ?", "ਮੈਂ ਕਰ ਨਹੀਂ ਭਰਿਆ।", False),
+    ("Did your family own land on 1 February 2019?", "Since 2019", True),
+    ("Did anyone in your family get a pension?", "Nobody in our family gets a pension.", False),
+])
+def test_family_scope_and_cutoff(client, monkeypatch, question, transcript, value):
+    reply = {"question": 0, "value": value, "quote": transcript}
+    fake_response(monkeypatch, generated({"replies": [reply]}))
+    expected = {0: False} if transcript.startswith("Nobody") else {}
+    assert client.interview_replies(transcript, [question]) == expected
+
+
+@pytest.mark.parametrize("hedge", ["maybe", "शायद", "ਸ਼ਾਇਦ", "I'm not sure"])
+def test_uncertainty_blocks_even_a_confident_quote(client, monkeypatch, hedge):
+    calls = fake_response(monkeypatch, generated({"replies": [{"question": 0, "value": True, "quote": "Yes"}]}))
+    assert client.interview_replies(f"Yes, {hedge}", ["Owned in 2019?"]) == {}
+    assert not calls
+
+
+def test_individual_denial_does_not_hide_a_separate_correction(client, monkeypatch):
+    personal = "I never held office."
+    correction = "I was wrong, my wife paid income tax last assessment year."
+    fake_response(monkeypatch, generated({"replies": [
+        {"question": 0, "value": False, "quote": personal},
+        {"question": 1, "value": True, "quote": correction},
+    ]}))
+    questions = ["Has anyone in your family held office?", "Did anyone in the family pay tax?"]
+    assert client.interview_replies(f"{personal} {correction}", questions) == {1: True}
+
+
 def test_interview_replies_require_transcript_evidence(client, monkeypatch):
     questions = ["Is the land registered in your name?", "Did you own it in 2019?"]
     transcript = "Yes, it has been mine since 2015."

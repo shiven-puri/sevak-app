@@ -119,7 +119,7 @@ export function currentQuestion(result, progress) {
   }
 }
 
-// Include future questions, but never re-open a completed check or bypass a branch.
+// Keep the current question first. Earlier answers can be corrected by name.
 export function pendingPrompts(result, progress) {
   const current = currentQuestion(result, progress)
   const index = languageIndex[result.response_language]
@@ -136,7 +136,8 @@ export function pendingPrompts(result, progress) {
       }
     }
   }
-  return prompts.filter((prompt) => !Object.hasOwn(progress.saved ?? {}, prompt))
+  const known = { ...progress.history, ...progress.saved }
+  return [...prompts.filter(prompt => !Object.hasOwn(known, prompt)), ...Object.keys(known)]
 }
 
 export function reviewReplies(language, prompts, replies) {
@@ -163,15 +164,29 @@ export function reviewReplies(language, prompts, replies) {
 export function applyReply(result, progress, fact, value) {
   const { review, saved = {}, ...position } = progress
   if (review && !value) return { ...position, saved }
-  const pending = { ...saved, ...review?.proposed }
-  let next = review ? position : advance(position, fact, value)
+  if (!review && fact.step === undefined) return advance(position, fact, value)
+  // Replay confirmed component answers through the same branches. A correction
+  // can reopen an exception check or invalidate a previously completed fact.
+  const pending = { ...position.history, ...saved, ...(review?.proposed ?? { [fact.prompt]: value }) }
+  const index = languageIndex[result.response_language]
+  for (const { screen, checks } of exclusions.filter(item => item.screen)) {
+    if (pending[screen[index]] === false) {
+      for (const check of checks) delete pending[check[index]]
+    }
+  }
+  if (pending[ownership[index]]) delete pending[inheritance[index]]
+  if (pending[ownership[index]] || pending[inheritance[index]] === false) delete pending[registration[index]]
+  const answers = Object.fromEntries(Object.entries(position.answers).filter(([field]) => !promptsByField[field]))
+  const history = {}
+  let next = { answers, step: 0 }
   while (!Object.values(next.answers).includes(false)) {
     const question = currentQuestion(result, next)
     if (!question || !Object.hasOwn(pending, question.prompt)) break
+    history[question.prompt] = pending[question.prompt]
     next = advance(next, question, pending[question.prompt])
     delete pending[question.prompt]
   }
-  return { ...next, saved: pending }
+  return { ...next, history, saved: pending }
 }
 
 // Collect the component answers locally. Only completed facts go to the SQL evaluator.

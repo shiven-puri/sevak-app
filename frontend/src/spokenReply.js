@@ -19,6 +19,8 @@ export function spokenChoice(fact, transcript) {
   const choice = fact.options.find(({ label }) => normalized(label) === reply)
   if (choice) return choice.value
   if (fact.type !== 'boolean') return undefined
+  // A personal denial cannot rule out other family members.
+  if (fact.field.startsWith('pm_kisan_') && reply === 'no i do not') return undefined
   if (yes.includes(reply)) return true
   if (fact.field === 'pm_kisan_no_exclusions' && fact.step === undefined) return undefined
   if (no.includes(reply)) return false
