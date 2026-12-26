@@ -11,7 +11,7 @@
 | State | Visual & Interaction |
 | --- | --- |
 | **`idle`** | Language pill toggle (`EN` / `हिन्दी` / `ਪੰਜਾਬੀ`), saved profile summary bar (if `localStorage` has facts, with "Clear" button), large mic button, text input fallback, and 3 localized tap-to-ask example chips. |
-| **`recording`** | Pulsing mic button, live recording timer, "Stop & Ask" button, "Cancel" link. If Sarvam AI is unavailable, transparently shows live Web Speech interim transcript. |
+| **`recording`** | Pulsing mic indicator and live timer. After speech begins, about 2.5 seconds of quiet submits the question automatically. Shorter pauses keep the mic listening. "Stop & Ask" is an optional shortcut and "Cancel" discards the recording. If Sarvam AI is unavailable, browser speech recognition shows an interim transcript when supported. |
 | **`processing`** | Clear localized status text (*"Understanding your question…"* → *"Checking eligible schemes…"*). Mic disabled to prevent duplicate requests. |
 | **`results`** | (1) Grounded answer card with **Listen / Stop** TTS button and citation expand toggle; (2) **Missing Facts** card (if any) with one-tap Yes/No/option chips that immediately re-query with updated `farmer_profile`; (3) **Eligible** and **Potentially Eligible** scheme cards with status badge, benefit summary, and **"Printable Checklist"** button. |
 | **`checklist` (print view)** | Clean white page layout with scheme title, department, `verified_at` date, interactive checkboxes (for screen), and **"Print / Save PDF"** button triggering `window.print()`. Styled with `@media print` to hide nav/buttons/shadows. |

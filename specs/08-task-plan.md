@@ -73,7 +73,7 @@
   - Scope: `backend/app/main.py`, CORS from `.env`, Supabase DB client (`backend/app/db.py`), read-only endpoints.
   - Verify: Start server locally; hit `/api/v1/health`, `/api/v1/schemes?lang=pa`, `/api/v1/schemes/pm-kisan/checklist?lang=pa`, and `/api/v1/schemes/bad-id/checklist` (404).
   - Commit: `feat(api): add health, schemes, and checklist endpoints`
-- [ ] **3.2 Gemini client (Call #1 extraction + embeddings + Call #2 grounded answer)**
+- [x] **3.2 Gemini client (Call #1 extraction + embeddings + Call #2 grounded answer)**
   - Scope: `backend/app/providers/gemini.py` following [04-pipeline-and-providers.md](04-pipeline-and-providers.md).
   - Verify: Unit tests with mocked Gemini responses + 1 live smoke test extracting facts from a Punjabi query.
   - Commit: `feat(gemini): add extraction, embedding, and grounded generation client`
@@ -84,16 +84,17 @@
 - [ ] **3.4 Add pluggable STT/TTS adapter + `/stt` & `/tts` endpoints**
   - Scope: `backend/app/providers/speech.py` (`Protocol`), `sarvam.py` (primary), `bhashini.py` (stub), graceful `503` fallback directive when `SARVAM_API_KEY` is unset.
   - Verify: With `SARVAM_API_KEY` empty, `/stt` and `/tts` return `503` with fallback hint; with key set, verify one short Punjabi round-trip.
+  - Status: Sarvam and fallback responses passed verification. The BHASHINI stub remains pending.
   - Commit: `feat(speech): add Sarvam AI adapter, BHASHINI stub, and fallback endpoints`
 
 ---
 
 ## Phase 4 — Mobile-First React Frontend
-- [ ] **4.1 Scaffold `frontend/` (Vite + React + Tailwind + fonts)**
+- [x] **4.1 Scaffold `frontend/` (Vite + React + Tailwind + fonts)**
   - Scope: Mobile-first shell, `Noto Sans` / `Devanagari` / `Gurmukhi` fonts, i18n dictionary (`en`, `hi`, `pa`), `pks_ui_lang` & `pks_farmer_profile` `localStorage` helpers.
   - Verify: `npm run build` passes cleanly (also runs in GitHub Actions CI).
   - Commit: `feat(ui): scaffold mobile-first React frontend with i18n`
-- [ ] **4.2 Voice/text input & speech fallback hook**
+- [x] **4.2 Voice/text input & speech fallback hook**
   - Scope: Language pill toggle, big mic button (`MediaRecorder` → `/api/v1/stt` with automatic browser Web Speech API fallback), text fallback, 3 localized example chips.
   - Verify: Works with Sarvam key absent (Web Speech fallback) and with text input across `en`, `hi`, `pa`.
   - Commit: `feat(ui): add voice recording, text input, and speech fallback`

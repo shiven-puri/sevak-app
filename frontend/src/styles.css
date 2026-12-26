@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@fontsource/noto-sans/latin-400.css";
+@import "@fontsource/noto-sans/latin-600.css";
+@import "@fontsource/noto-sans/latin-700.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-400.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-600.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-700.css";
+@import "@fontsource/noto-sans-gurmukhi/gurmukhi-400.css";
+@import "@fontsource/noto-sans-gurmukhi/gurmukhi-600.css";
+@import "@fontsource/noto-sans-gurmukhi/gurmukhi-700.css";
+
+@layer base {
+  body {
+    background: #f7f6ef;
+    color: #243d2d;
+    font-family: "Noto Sans", sans-serif;
+  }
+
+  [lang="hi"] body, button[lang="hi"], [data-answer][lang="hi"] {
+    font-family: "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  }
+
+  [lang="pa"] body, button[lang="pa"], [data-answer][lang="pa"] {
+    font-family: "Noto Sans Gurmukhi", "Noto Sans", sans-serif;
+  }
+
+  button[lang="en"], [data-answer][lang="en"] {
+    font-family: "Noto Sans", sans-serif;
+  }
+
+  button:focus-visible, textarea:focus-visible {
+    outline: 2px solid #165637;
+    outline-offset: 2px;
+  }
+}
+
+.welcome {
+  background-image: radial-gradient(ellipse at right bottom, #28553a 0%, transparent 62%);
+}
+
+.voice-button {
+  @apply inline-flex min-h-[72px] items-center gap-3 rounded-full bg-[#166534] px-5 font-bold text-white enabled:cursor-pointer enabled:hover:bg-[#10442b] disabled:opacity-50;
+}
+
+.mic-icon {
+  width: 1.1rem;
+  height: 1.4rem;
+  border: 2px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 .6rem .6rem;
+  position: relative;
+}
+
+.mic-icon::before {
+  position: absolute;
+  content: '';
+  inset: 0 .2rem .2rem;
+  border-radius: .4rem;
+  background: currentColor;
+}
