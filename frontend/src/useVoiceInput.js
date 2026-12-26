@@ -73,9 +73,11 @@ export function useVoiceInput(language, onTranscript) {
     return true
   }
 
-  function complete(session, value) {
+  function complete(session, value, detectedLanguage) {
     const transcript = value?.trim()
-    if (finish(session, transcript ? null : 'noSpeech') && transcript) onTranscript(transcript, session.language)
+    if (finish(session, transcript ? null : 'noSpeech') && transcript) {
+      onTranscript(transcript, session.language, detectedLanguage)
+    }
   }
 
   function stopRecording(session) {
@@ -161,8 +163,8 @@ export function useVoiceInput(language, onTranscript) {
       if (!audio.size) return finish(session, 'noSpeech')
       setPhase('transcribing')
       try {
-        const result = await transcribeAudio(audio, session.language, session.controller.signal)
-        complete(session, result.transcript)
+        const result = await transcribeAudio(audio, session.controller.signal)
+        complete(session, result.transcript, result.detected_language)
       } catch (failure) {
         if (current.current !== session) return
         if (failure.fallback === 'browser_web_speech' && (window.SpeechRecognition || window.webkitSpeechRecognition)) {

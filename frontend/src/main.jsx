@@ -2,7 +2,9 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { askQuestion } from './api.js'
 import { copy, languages } from './i18n.js'
+import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
+import { useAnswerAudio } from './useAnswerAudio.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './styles.css'
 
@@ -14,6 +16,7 @@ function App() {
   const [queryError, setQueryError] = useState(null)
   const [asking, setAsking] = useState(false)
   const requestPending = useRef(false)
+  const audio = useAnswerAudio(result)
   const text = copy[language]
   const hasProfile = profile && Object.values(profile).some((value) => (
     value !== null && (!Array.isArray(value) || value.length > 0)
@@ -25,24 +28,27 @@ function App() {
   }, [language, text.title])
 
   function changeLanguage(code) {
+    if (!Object.hasOwn(copy, code)) return
     setLanguage(code)
     saveLanguage(code)
   }
 
-  async function submitQuestion(value, requestLanguage = language) {
+  async function submitQuestion(value, requestLanguage = language, { facts = profile, followUp = false, useAnswerLanguage = false } = {}) {
     const trimmed = value.trim()
     if (!trimmed || requestPending.current) return
     if (trimmed.length > 3000) return setQueryError('INVALID_INPUT')
 
     requestPending.current = true
     voice.clearError()
+    audio.stop()
     setQuestion(trimmed)
     setAsking(true)
     setQueryError(null)
-    setResult(null)
+    if (!followUp) setResult(null)
     try {
-      const answer = await askQuestion(trimmed, requestLanguage, profile)
-      setResult(answer)
+      const answer = await askQuestion(trimmed, requestLanguage, facts)
+      if (useAnswerLanguage) changeLanguage(answer.response_language)
+      setResult({ ...answer, submittedQuestion: trimmed })
       setProfile(answer.farmer_profile)
       saveFarmerProfile(answer.farmer_profile)
     } catch (failure) {
@@ -53,9 +59,25 @@ function App() {
     }
   }
 
-  const voice = useVoiceInput(language, submitQuestion)
+  const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage) => {
+    if (Object.hasOwn(copy, detectedLanguage)) {
+      changeLanguage(detectedLanguage)
+      return submitQuestion(transcript, detectedLanguage)
+    }
+    // Browser speech recognition uses the selected locale rather than returning a language code.
+    return submitQuestion(transcript, recordingLanguage, { useAnswerLanguage: true })
+  })
   const busy = asking || voice.phase !== 'idle'
+  const listening = voice.phase === 'recording'
   const error = queryError || voice.error
+
+  function answerFollowUp(fact, value) {
+    const { submittedQuestion, response_language: answerLanguage, farmer_profile: priorFacts } = result
+    if (fact.type === 'text') {
+      return submitQuestion(`${submittedQuestion}\n${fact.prompt} ${value}`, answerLanguage, { facts: priorFacts, followUp: true })
+    }
+    return submitQuestion(submittedQuestion, answerLanguage, { facts: { ...priorFacts, [fact.field]: value }, followUp: true })
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-12 sm:px-8">
@@ -83,37 +105,45 @@ function App() {
           <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ccd8ca] bg-white px-4 py-2">
             <p>{text.savedProfile}</p>
             <button type="button" disabled={busy} className="min-h-12 cursor-pointer px-2 font-semibold text-[#165637] underline"
-              onClick={() => { if (clearFarmerProfile()) setProfile(null) }}>
+              onClick={() => {
+                if (!clearFarmerProfile()) return
+                audio.stop()
+                setProfile(null)
+                setResult(null)
+              }}>
               {text.resetProfile}
             </button>
           </section>
         )}
 
         <section className="rounded-2xl border border-[#d8dfd1] bg-white p-4 sm:p-6">
-          <div className="mb-5 flex flex-wrap items-center gap-3">
-            {voice.phase === 'idle' ? (
-              <button type="button" disabled={asking} className="voice-button"
-                onClick={() => { setQueryError(null); void voice.start() }}>
-                <span className="mic-icon" aria-hidden="true" />{text.record}
-              </button>
-            ) : (
-              <>
-                {voice.phase === 'recording' && (
-                  <>
-                    <button type="button" className="voice-button" onClick={voice.stop}>
-                      <span aria-hidden="true" className="size-2 rounded-full bg-[#ffd085] motion-safe:animate-pulse" />
-                      {text.stop}
-                    </button>
+          <div className="mb-5 flex flex-col items-center gap-4 text-center">
+            <button type="button" className="mic-button" data-listening={listening}
+              aria-label={listening ? text.stop : text.record} disabled={busy && !listening}
+              onClick={() => {
+                if (listening) return voice.stop()
+                audio.stop()
+                setQueryError(null)
+                void voice.start()
+              }}>
+              <span className="mic-icon" aria-hidden="true"><span /></span>
+            </button>
+            <div className="min-w-0">
+              <p className="text-[#365442]" role="status">
+                {asking ? text.asking : text.voiceStatus[voice.phase] || text.record}
+              </p>
+              {voice.phase !== 'idle' && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {listening && (
                     <span role="timer" aria-live="off" className="tabular-nums">
                       0:{String(voice.elapsed).padStart(2, '0')}
                     </span>
-                  </>
-                )}
-                <button type="button" className="min-h-12 cursor-pointer px-3 font-semibold text-[#165637] underline"
-                  onClick={voice.cancel}>{text.cancel}</button>
-              </>
-            )}
-            <p className="text-[#365442]" role="status">{asking ? text.asking : text.voiceStatus[voice.phase]}</p>
+                  )}
+                  <button type="button" className="min-h-12 cursor-pointer px-2 font-semibold text-[#165637] underline"
+                    onClick={voice.cancel}>{text.cancel}</button>
+                </div>
+              )}
+            </div>
           </div>
           {voice.interim && <p className="mb-4 text-[#365442]">{voice.interim}</p>}
           <form onSubmit={(event) => { event.preventDefault(); void submitQuestion(question) }}>
@@ -131,6 +161,9 @@ function App() {
           {error && <p role="alert" className="mt-3 text-[#8b2b23]">{text.errors[error] || text.errors.requestFailed}</p>}
         </section>
 
+        {result && (
+          <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp} />
+        )}
         <section aria-labelledby="examples-heading">
           <h2 id="examples-heading" className="mb-3 text-xl font-bold text-[#143b2b]">{text.examplesHeading}</h2>
           <ul className="grid gap-3 sm:grid-cols-3">
@@ -144,12 +177,6 @@ function App() {
             ))}
           </ul>
         </section>
-        {result && (
-          <section aria-live="polite" className="rounded-2xl border border-[#c9d8c8] bg-white p-5">
-            <h2 className="mb-2 text-xl font-bold">{text.answer}</h2>
-            <p data-answer lang={result.response_language} className="leading-relaxed">{result.answer}</p>
-          </section>
-        )}
       </main>
     </div>
   )

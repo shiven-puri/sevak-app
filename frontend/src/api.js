@@ -28,10 +28,25 @@ export function askQuestion(query, language, profile) {
   })
 }
 
-export function transcribeAudio(audio, language, signal) {
+export function transcribeAudio(audio, signal) {
   const extension = audio.type.split(';')[0].split('/')[1] || 'webm'
   const form = new FormData()
   form.append('audio', audio, `recording.${extension}`)
-  form.append('language_hint', language)
+  // Without a language hint, Sarvam detects the spoken language from the clip.
   return request('/stt', { method: 'POST', body: form, signal })
+}
+
+export async function speakAnswer(text, language, signal) {
+  const response = await fetch(`${apiBase}/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, language }),
+    signal,
+  })
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/')) {
+    throw new Error('Server speech is unavailable')
+  }
+  const audio = await response.blob()
+  if (!audio.size) throw new Error('Server returned empty audio')
+  return audio
 }

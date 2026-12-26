@@ -98,7 +98,7 @@
   - Scope: Language pill toggle, big mic button (`MediaRecorder` → `/api/v1/stt` with automatic browser Web Speech API fallback), text fallback, 3 localized example chips.
   - Verify: Works with Sarvam key absent (Web Speech fallback) and with text input across `en`, `hi`, `pa`.
   - Commit: `feat(ui): add voice recording, text input, and speech fallback`
-- [ ] **4.3 Results view, TTS playback & follow-up missing-fact chips**
+- [x] **4.3 Results view, TTS playback & follow-up missing-fact chips**
   - Scope: Grounded answer card, Play/Stop TTS button (`/api/v1/tts` → `speechSynthesis` fallback), citations toggle, Eligible vs Potentially Eligible scheme cards, one-tap missing-fact chips that re-query.
   - Verify: Answering a missing-fact chip updates `localStorage` profile and moves scheme status appropriately.
   - Commit: `feat(ui): add results view, TTS playback, and follow-up chips`

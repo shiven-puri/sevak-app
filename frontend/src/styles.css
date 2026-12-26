@@ -16,19 +16,19 @@
     font-family: "Noto Sans", sans-serif;
   }
 
-  [lang="hi"] body, button[lang="hi"], [data-answer][lang="hi"] {
+  [lang="hi"] body, button[lang="hi"], [data-answer][lang="hi"], [data-result-language][lang="hi"] {
     font-family: "Noto Sans Devanagari", "Noto Sans", sans-serif;
   }
 
-  [lang="pa"] body, button[lang="pa"], [data-answer][lang="pa"] {
+  [lang="pa"] body, button[lang="pa"], [data-answer][lang="pa"], [data-result-language][lang="pa"] {
     font-family: "Noto Sans Gurmukhi", "Noto Sans", sans-serif;
   }
 
-  button[lang="en"], [data-answer][lang="en"] {
+  button[lang="en"], [data-answer][lang="en"], [data-result-language][lang="en"] {
     font-family: "Noto Sans", sans-serif;
   }
 
-  button:focus-visible, textarea:focus-visible {
+  button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
     outline: 2px solid #165637;
     outline-offset: 2px;
   }
@@ -38,23 +38,63 @@
   background-image: radial-gradient(ellipse at right bottom, #28553a 0%, transparent 62%);
 }
 
-.voice-button {
-  @apply inline-flex min-h-[72px] items-center gap-3 rounded-full bg-[#166534] px-5 font-bold text-white enabled:cursor-pointer enabled:hover:bg-[#10442b] disabled:opacity-50;
+.mic-button {
+  @apply relative inline-grid size-24 shrink-0 place-items-center rounded-full bg-red-700 text-white enabled:cursor-pointer enabled:hover:bg-red-800 disabled:opacity-50;
+}
+
+.mic-button[data-listening="true"]::after {
+  position: absolute;
+  content: '';
+  inset: -4px;
+  border: 2px solid var(--color-red-700);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: mic-pulse 1.45s ease-out infinite;
+}
+
+@keyframes mic-pulse {
+  from { opacity: .8; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.18); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-button[data-listening="true"]::after { animation: none; }
 }
 
 .mic-icon {
-  width: 1.1rem;
-  height: 1.4rem;
-  border: 2px solid currentColor;
-  border-top: 0;
-  border-radius: 0 0 .6rem .6rem;
   position: relative;
+  width: 1.8rem;
+  height: 1.15rem;
+  margin-top: .25rem;
+  border: 2px solid;
+  border-top: 0;
+  border-radius: 0 0 1rem 1rem;
 }
 
 .mic-icon::before {
   position: absolute;
   content: '';
-  inset: 0 .2rem .2rem;
-  border-radius: .4rem;
+  left: 50%;
+  bottom: .2rem;
+  width: .8rem;
+  height: 1.55rem;
+  border-radius: .5rem;
   background: currentColor;
+  transform: translateX(-50%);
+}
+
+.mic-icon::after, .mic-icon span {
+  position: absolute;
+  content: '';
+  left: 50%;
+  bottom: -.55rem;
+  width: 2px;
+  height: .55rem;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+
+.mic-icon span {
+  width: .85rem;
+  height: 2px;
 }
