@@ -1,8 +1,5 @@
 id: pm-kisan
-# Enable after the evaluator can check cultivable land in the family's land records
-# and the family-level exclusions in sections 4 and 5 of the revised guidelines.
-# The current individual ownership and government employment flags are insufficient.
-is_active: false
+is_active: true
 name:
   en: "PM-KISAN Samman Nidhi"
   hi: "पीएम-किसान सम्मान निधि"
@@ -17,8 +14,11 @@ benefit_summary:
   pa: "ਸਿੱਧੇ ਬੈਂਕ ਖਾਤੇ ਵਿੱਚ ₹2,000 ਦੀਆਂ ਤਿੰਨ ਕਿਸ਼ਤਾਂ ਰਾਹੀਂ ਸਾਲਾਨਾ ₹6,000।"
 apply_url: "https://pmkisan.gov.in/"
 department: "Ministry of Agriculture & Farmers Welfare"
-eligible_states: null
-extra_rules: {}
+eligible_states: [PB]
+extra_rules:
+  pm_kisan_family_land: true
+  pm_kisan_land_history: true
+  pm_kisan_no_exclusions: true
 required_documents:
   - id: aadhaar
     required: true
@@ -27,9 +27,31 @@ required_documents:
       hi: "आधार कार्ड"
       pa: "ਆਧਾਰ ਕਾਰਡ"
     note:
-      en: "Check the official portal for e-KYC options."
-      hi: "ई-केवाईसी के विकल्प आधिकारिक पोर्टल पर देखें।"
-      pa: "ਈ-ਕੇਵਾਈਸੀ ਦੇ ਵਿਕਲਪ ਸਰਕਾਰੀ ਪੋਰਟਲ ਉੱਤੇ ਵੇਖੋ।"
+      en: "Check the official portal for mandatory e-KYC and available options."
+      hi: "अनिवार्य ई-केवाईसी और उसके विकल्प आधिकारिक पोर्टल पर देखें।"
+      pa: "ਲਾਜ਼ਮੀ ਈ-ਕੇਵਾਈਸੀ ਅਤੇ ਇਸ ਦੇ ਵਿਕਲਪ ਸਰਕਾਰੀ ਪੋਰਟਲ ਉੱਤੇ ਵੇਖੋ।"
+  - id: bank-details
+    required: true
+    label:
+      en: "Bank account number and IFSC"
+      hi: "बैंक खाता संख्या और आईएफएससी"
+      pa: "ਬੈਂਕ ਖਾਤਾ ਨੰਬਰ ਅਤੇ ਆਈਐੱਫਐੱਸਸੀ"
+    note:
+      en: "Use an Aadhaar-seeded bank account for payment."
+      hi: "भुगतान के लिए आधार से जुड़े बैंक खाते का उपयोग करें।"
+      pa: "ਭੁਗਤਾਨ ਲਈ ਆਧਾਰ ਨਾਲ ਜੁੜਿਆ ਬੈਂਕ ਖਾਤਾ ਵਰਤੋ।"
+  - id: land-record
+    required: true
+    label:
+      en: "Cultivable land record details"
+      hi: "खेती योग्य भूमि के अभिलेख का विवरण"
+      pa: "ਖੇਤੀਯੋਗ ਜ਼ਮੀਨ ਦੇ ਰਿਕਾਰਡ ਦਾ ਵੇਰਵਾ"
+  - id: declaration
+    required: true
+    label:
+      en: "Eligibility self-declaration"
+      hi: "पात्रता की स्व-घोषणा"
+      pa: "ਯੋਗਤਾ ਬਾਰੇ ਸਵੈ-ਘੋਸ਼ਣਾ"
 source_name: "PM-KISAN Operational Guidelines, revised 29 March 2020"
 source_url: "https://pmkisan.gov.in/Documents/RevisedPM-KISANOperationalGuidelines%28English%29.pdf"
 verified_at: "2026-12-25"

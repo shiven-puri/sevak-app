@@ -4,8 +4,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.app.db import SchemeDatabase
 from backend.app.eligibility import SchemeRules, evaluate_eligibility, merge_profiles
-from backend.app.models import Citation, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
+from backend.app.models import Citation, ConversationContext, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
 from backend.app.providers.gemini import GeminiClient, GroundingChunk
+from backend.app.providers.gemini_http import GeminiError
 
 
 class QueryRequest(BaseModel):
@@ -13,7 +14,9 @@ class QueryRequest(BaseModel):
 
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3000)]
     ui_language: LanguageCode = "en"
+    response_language: LanguageCode | None = None
     farmer_profile: FarmerProfile = Field(default_factory=FarmerProfile)
+    context: ConversationContext | None = None
 
 
 class QueryResponse(BaseModel):
@@ -21,6 +24,7 @@ class QueryResponse(BaseModel):
     normalized_query_en: str
     farmer_profile: FarmerProfile
     answer: str
+    answer_error: Literal["LLM_UNAVAILABLE", "RATE_LIMITED"] | None = None
     eligible_schemes: list[SchemeMatch]
     potentially_eligible_schemes: list[SchemeMatch]
     ineligible_count: int
@@ -45,6 +49,21 @@ FACT_PROMPTS = {
     "has_existing_electric_pump": ("Do you have an electric pump?", "क्या आपके पास बिजली का पंप है?", "ਕੀ ਤੁਹਾਡੇ ਕੋਲ ਬਿਜਲੀ ਦਾ ਪੰਪ ਹੈ?"),
     "wants_crop_diversification": ("Do you want to switch from paddy to another crop?", "क्या आप धान की जगह दूसरी फसल उगाना चाहते हैं?", "ਕੀ ਤੁਸੀਂ ਝੋਨੇ ਦੀ ਥਾਂ ਕੋਈ ਹੋਰ ਫ਼ਸਲ ਉਗਾਉਣਾ ਚਾਹੁੰਦੇ ਹੋ?"),
     "has_aadhaar_seeded_bank": ("Is your bank account linked to Aadhaar?", "क्या आपका बैंक खाता आधार से जुड़ा है?", "ਕੀ ਤੁਹਾਡਾ ਬੈਂਕ ਖਾਤਾ ਆਧਾਰ ਨਾਲ ਜੁੜਿਆ ਹੈ?"),
+    "pm_kisan_family_land": (
+        "Do Punjab land records show cultivable land owned by you, your spouse, or your minor children?",
+        "क्या पंजाब के भूमि अभिलेखों में आपके, आपके जीवनसाथी या आपके नाबालिग बच्चों के नाम खेती योग्य ज़मीन है?",
+        "ਕੀ ਪੰਜਾਬ ਦੇ ਜ਼ਮੀਨੀ ਰਿਕਾਰਡ ਵਿੱਚ ਤੁਹਾਡੇ, ਤੁਹਾਡੇ ਜੀਵਨ ਸਾਥੀ ਜਾਂ ਤੁਹਾਡੇ ਨਾਬਾਲਗ ਬੱਚਿਆਂ ਦੇ ਨਾਮ ਖੇਤੀਯੋਗ ਜ਼ਮੀਨ ਹੈ?",
+    ),
+    "pm_kisan_land_history": (
+        "Did your family own that land on 1 February 2019, or inherit it after the owner's death and record the transfer?",
+        "क्या 1 फ़रवरी 2019 को वह ज़मीन आपके परिवार की थी, या मालिक की मृत्यु के बाद विरासत में मिली और हस्तांतरण दर्ज हुआ?",
+        "ਕੀ 1 ਫ਼ਰਵਰੀ 2019 ਨੂੰ ਉਹ ਜ਼ਮੀਨ ਤੁਹਾਡੇ ਪਰਿਵਾਰ ਦੀ ਸੀ, ਜਾਂ ਮਾਲਕ ਦੀ ਮੌਤ ਤੋਂ ਬਾਅਦ ਵਿਰਾਸਤ ਵਿੱਚ ਮਿਲੀ ਅਤੇ ਨਾਮ ਬਦਲੀ ਦਰਜ ਹੋਈ?",
+    ),
+    "pm_kisan_no_exclusions": (
+        "Can you confirm none of these apply? The land is held by an institution; someone in your family holds or held a constitutional or specified elected office, has a covered government or public-sector job (current or retired), receives a covered monthly pension of ₹10,000 or more, paid income tax last assessment year, is a practising registered professional, or is an NRI applying as a new beneficiary; or another family member already receives PM-KISAN. MTS, Class IV and Group D exceptions apply to the employment and pension rules.",
+        "क्या आप पुष्टि कर सकते हैं कि इनमें से कोई बात लागू नहीं होती? भूमि किसी संस्था की है; परिवार में कोई वर्तमान या पूर्व संवैधानिक या निर्दिष्ट निर्वाचित पदधारी है, सरकारी या सार्वजनिक क्षेत्र की नियम में आने वाली सेवा में है या उससे सेवानिवृत्त है, ₹10,000 या अधिक की नियम में आने वाली मासिक पेंशन पाता है, पिछले निर्धारण वर्ष में आयकर दिया है, पंजीकृत पेशे में कार्यरत है या नया लाभार्थी बनने वाला अनिवासी भारतीय है; या परिवार का कोई अन्य सदस्य पहले से पीएम-किसान ले रहा है। नौकरी और पेंशन के नियमों में एमटीएस, चतुर्थ श्रेणी और समूह डी के अपवाद हैं।",
+        "ਕੀ ਤੁਸੀਂ ਪੁਸ਼ਟੀ ਕਰ ਸਕਦੇ ਹੋ ਕਿ ਇਨ੍ਹਾਂ ਵਿੱਚੋਂ ਕੋਈ ਗੱਲ ਲਾਗੂ ਨਹੀਂ ਹੁੰਦੀ? ਜ਼ਮੀਨ ਕਿਸੇ ਸੰਸਥਾ ਦੀ ਹੈ; ਪਰਿਵਾਰ ਵਿੱਚ ਕੋਈ ਮੌਜੂਦਾ ਜਾਂ ਸਾਬਕਾ ਸੰਵਿਧਾਨਕ ਜਾਂ ਨਿਰਧਾਰਤ ਚੁਣਿਆ ਹੋਇਆ ਅਹੁਦੇਦਾਰ ਹੈ, ਨਿਯਮ ਅਧੀਨ ਸਰਕਾਰੀ ਜਾਂ ਜਨਤਕ ਖੇਤਰ ਦੀ ਨੌਕਰੀ ਕਰਦਾ ਹੈ ਜਾਂ ਉਸ ਤੋਂ ਸੇਵਾਮੁਕਤ ਹੈ, ₹10,000 ਜਾਂ ਵੱਧ ਨਿਯਮ ਅਧੀਨ ਮਹੀਨਾਵਾਰ ਪੈਨਸ਼ਨ ਲੈਂਦਾ ਹੈ, ਪਿਛਲੇ ਕਰ-ਨਿਰਧਾਰਨ ਸਾਲ ਵਿੱਚ ਆਮਦਨ ਕਰ ਭਰਿਆ ਹੈ, ਰਜਿਸਟਰਡ ਪੇਸ਼ੇ ਵਿੱਚ ਕੰਮ ਕਰਦਾ ਹੈ ਜਾਂ ਨਵਾਂ ਲਾਭਪਾਤਰੀ ਬਣਨ ਵਾਲਾ ਪਰਵਾਸੀ ਭਾਰਤੀ ਹੈ; ਜਾਂ ਪਰਿਵਾਰ ਦਾ ਕੋਈ ਹੋਰ ਮੈਂਬਰ ਪਹਿਲਾਂ ਹੀ ਪੀਐੱਮ-ਕਿਸਾਨ ਲੈਂਦਾ ਹੈ। ਨੌਕਰੀ ਅਤੇ ਪੈਨਸ਼ਨ ਦੇ ਨਿਯਮਾਂ ਵਿੱਚ ਐੱਮਟੀਐੱਸ, ਚੌਥੀ ਸ਼੍ਰੇਣੀ ਅਤੇ ਗਰੁੱਪ ਡੀ ਲਈ ਛੋਟਾਂ ਹਨ।",
+    ),
 }
 APPLICANT_LABELS = {
     "individual": ("Individual farmer", "व्यक्तिगत किसान", "ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ"),
@@ -80,9 +99,13 @@ def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingF
             options = []
         else:
             kind = "boolean"
+            no, yes = ("No", "नहीं", "ਨਹੀਂ"), ("Yes", "हाँ", "ਹਾਂ")
+            if field == "pm_kisan_no_exclusions":
+                no = ("An exclusion applies", "कोई अपवर्जन लागू है", "ਕੋਈ ਅਪਵਾਦ ਲਾਗੂ ਹੈ")
+                yes = ("None apply", "कोई लागू नहीं है", "ਕੋਈ ਲਾਗੂ ਨਹੀਂ ਹੁੰਦਾ")
             options = [
-                {"value": False, "label": ("No", "नहीं", "ਨਹੀਂ")[index]},
-                {"value": True, "label": ("Yes", "हाँ", "ਹਾਂ")[index]},
+                {"value": False, "label": no[index]},
+                {"value": True, "label": yes[index]},
             ]
         prompts.append(MissingFact(field=field, type=kind, options=options,
                                    prompt=FACT_PROMPTS[field][index], scheme_ids=scheme_ids))
@@ -90,9 +113,9 @@ def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingF
 
 
 def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiClient) -> QueryResponse:
-    extracted = gemini.extract_facts(request.query, request.ui_language)
+    extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
     profile = merge_profiles(request.farmer_profile, extracted.extracted_facts)
-    lang = extracted.detected_language
+    lang = request.response_language or extracted.detected_language
     eligible = []
     potential = []
     ineligible_count = 0
@@ -119,22 +142,36 @@ def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiCli
 
     matches = eligible + potential
     answer = NO_MATCH[LANGUAGE_INDEX[lang]]
+    answer_error = None
     citations = []
     if matches:
-        embedding = gemini.embed_query(extracted.normalized_query_en)
-        rows = database.search_chunks([match.id for match in matches], embedding, gemini.embeddings.model)
-        chunks = [GroundingChunk(row["id"], row["scheme_id"], row["title"], row["content"]) for row in rows]
-        grounded = gemini.generate_answer(request.query, lang, matches, chunks)
-        answer = grounded.answer
-        by_id = {row["id"]: row for row in rows}
-        for chunk_id in dict.fromkeys(grounded.citation_ids):
-            row = by_id[chunk_id]
-            citations.append(Citation(chunk_id=chunk_id, scheme_id=row["scheme_id"], title=row["title"],
-                                      section=row["section"], similarity=row["similarity"]))
+        try:
+            embedding = gemini.embed_query(extracted.normalized_query_en)
+            rows = database.search_chunks([match.id for match in matches], embedding, gemini.embeddings.model)
+            chunks = [GroundingChunk(row["id"], row["scheme_id"], row["title"], row["content"]) for row in rows]
+            question = extracted.normalized_query_en if request.context is not None else request.query
+            grounded = gemini.generate_answer(question, lang, matches, chunks)
+        except GeminiError as error:
+            answer = ""
+            answer_error = "RATE_LIMITED" if error.status_code == 429 else "LLM_UNAVAILABLE"
+        else:
+            answer = grounded.answer
+            by_id = {row["id"]: row for row in rows}
+            for chunk_id in dict.fromkeys(grounded.citation_ids):
+                row = by_id[chunk_id]
+                citations.append(Citation(chunk_id=chunk_id, scheme_id=row["scheme_id"], title=row["title"],
+                                          section=row["section"], similarity=row["similarity"]))
+
+    # Passing the SQL filters alone does not make a scheme relevant to the question.
+    cited_ids = {citation.scheme_id for citation in citations}
+    if not answer_error:
+        eligible = [match for match in eligible if match.id in cited_ids]
+        potential = [match for match in potential if match.id in cited_ids]
+    interview = extracted.wants_eligibility_check and bool(citations)
 
     return QueryResponse(
         response_language=lang, normalized_query_en=extracted.normalized_query_en,
-        farmer_profile=profile, answer=answer, eligible_schemes=eligible,
+        farmer_profile=profile, answer=answer, answer_error=answer_error, eligible_schemes=eligible,
         potentially_eligible_schemes=potential, ineligible_count=ineligible_count,
-        missing_facts=_follow_ups(potential, lang), citations=citations,
+        missing_facts=_follow_ups(potential, lang) if interview else [], citations=citations,
     )

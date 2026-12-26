@@ -72,11 +72,11 @@ function SchemeCards({ schemes, title, language, tone, text, busy, onChecklist }
   )
 }
 
-export function Results({ result, text, audio, busy, onFollowUp, onChecklist }) {
+export function Results({ result, text, audio, busy, fact, prompting, onReplay, onFollowUp, onVoiceReply, onChecklist, onRetryAnswer }) {
   const answerPanel = useRef(null)
   useEffect(() => {
     answerPanel.current?.scrollIntoView({ block: 'start' })
-  }, [result])
+  }, [result, fact?.field, fact?.prompt])
   const active = audio.phase !== 'idle'
   const audioLabel = active ? text.stopAudio : audio.hasPlayed ? text.replay : text.listen
   return (
@@ -84,12 +84,27 @@ export function Results({ result, text, audio, busy, onFollowUp, onChecklist }) 
       <section ref={answerPanel} aria-labelledby="answer-heading" className={panel + ' scroll-mt-3'}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 id="answer-heading" className="text-xl font-bold">{text.answer}</h2>
-          <button type="button" disabled={busy} className={action}
-            onClick={() => { if (active) audio.stop(); else void audio.listen() }}>
-            {audioLabel}
-          </button>
+          {result.answer && (
+            <button type="button" disabled={busy} className={action}
+              onClick={() => {
+                if (active) audio.stop()
+                else if (prompting) onReplay()
+                else void audio.listen()
+              }}>
+              {prompting && !active ? text.replay : audioLabel}
+            </button>
+          )}
         </div>
-        <p data-answer lang={result.response_language} aria-live="polite" className="leading-relaxed">{result.answer}</p>
+        {result.answer && (
+          <p data-answer lang={result.response_language} aria-live="polite" className="leading-relaxed">{result.answer}</p>
+        )}
+        {result.answer_error && (
+          <div className="mt-3">
+            <p role="status">{text.errors[result.answer_error]}</p>
+            <button className="min-h-12 cursor-pointer font-semibold underline" type="button"
+              disabled={busy} onClick={onRetryAnswer}>{text.retry}</button>
+          </div>
+        )}
         {audio.phase === 'loading' && <p role="status" className="mt-2">{text.loadingAudio}</p>}
         {audio.audioError === 'tapToPlay' && <p role="status" className="mt-2">{text.tapToPlay}</p>}
         {audio.audioError === 'audioUnavailable' && (
@@ -107,15 +122,21 @@ export function Results({ result, text, audio, busy, onFollowUp, onChecklist }) 
         )}
       </section>
 
-      {result.missing_facts?.length > 0 && (
+      {fact && (
         <section aria-labelledby="follow-up-heading" className={panel}>
           <h2 id="follow-up-heading" className="mb-3 text-xl font-bold">{text.followUps}</h2>
-          <div className="space-y-4">
-            {result.missing_facts.map((fact) => (
-              <FollowUp key={fact.field} fact={fact} text={text} language={result.response_language}
-                disabled={busy} onFollowUp={onFollowUp} />
-            ))}
-          </div>
+          <FollowUp key={fact.field} fact={fact} text={text} language={result.response_language}
+            disabled={busy} onFollowUp={onFollowUp} />
+          <button type="button" className="min-h-12 cursor-pointer font-semibold text-[#165637] underline disabled:opacity-50"
+            disabled={busy} onClick={() => onVoiceReply(fact)}>
+            {text.speakReply}
+          </button>
+          {prompting && (
+            <button type="button" className="ml-3 min-h-12 cursor-pointer font-semibold underline"
+              disabled={busy} onClick={() => { if (active) audio.stop(); else void audio.listen() }}>
+              {active ? text.stopAudio : text.listen}
+            </button>
+          )}
         </section>
       )}
 

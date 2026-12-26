@@ -1,10 +1,12 @@
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { askQuestion } from './api.js'
 import { Checklist } from './Checklist.jsx'
 import { copy, languages } from './i18n.js'
+import { advance, currentQuestion } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
+import { isShortConfirmation, isStopReply, spokenChoice } from './spokenReply.js'
 import { useAnswerAudio } from './useAnswerAudio.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './styles.css'
@@ -17,8 +19,32 @@ function App() {
   const [checklistScheme, setChecklistScheme] = useState(null)
   const [queryError, setQueryError] = useState(null)
   const [asking, setAsking] = useState(false)
+  const [voiceTarget, setVoiceTarget] = useState(null)
+  const voicePanel = useRef(null)
   const requestPending = useRef(false)
-  const audio = useAnswerAudio(result)
+  const retryRequest = useRef(null)
+  const [progress, setProgress] = useState({ answers: {}, step: 0 })
+  const [prompting, setPrompting] = useState(false)
+  const handsFree = useRef(false)
+  const [retryPrompt, setRetryPrompt] = useState(false)
+  const fact = currentQuestion(result, progress)
+  const speech = useMemo(() => {
+    if (!prompting || !result) return result
+    const next = currentQuestion(result, progress)
+    if (!next) return null
+    const labels = next.options.map((option) => option.label).join(', ')
+    const messages = copy[result.response_language]
+    const first = !progress.step && !Object.keys(progress.answers).length
+    const hint = first && result.request.voice ? messages.voiceIntro : ''
+    const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
+    const choices = next.type === 'boolean' ? messages.sayYesNo : labels
+    return { answer: [retry || hint, next.prompt, choices].filter(Boolean).join(' '), response_language: result.response_language }
+  }, [result, progress, prompting, retryPrompt])
+  const audio = useAnswerAudio(speech, () => {
+    if (!fact || document.hidden) return
+    if (!prompting) setPrompting(true)
+    else if (handsFree.current) startVoice(fact)
+  })
   const text = copy[language]
   const hasProfile = profile && Object.values(profile).some((value) => (
     value !== null && (!Array.isArray(value) || value.length > 0)
@@ -35,24 +61,28 @@ function App() {
     saveLanguage(code)
   }
 
-  async function submitQuestion(value, requestLanguage = language, { facts = profile, followUp = false, useAnswerLanguage = false } = {}) {
-    const trimmed = value.trim()
-    if (!trimmed || requestPending.current) return
-    if (trimmed.length > 3000) return setQueryError('INVALID_INPUT')
+  async function sendQuestion(request) {
+    if (!request.query || requestPending.current) return
+    if (request.query.length > 3000) return setQueryError('INVALID_INPUT')
 
     requestPending.current = true
+    retryRequest.current = request
     voice.clearError()
     audio.stop()
-    setQuestion(trimmed)
     setAsking(true)
     setQueryError(null)
-    if (!followUp) setResult(null)
     try {
-      const answer = await askQuestion(trimmed, requestLanguage, facts)
-      if (useAnswerLanguage) changeLanguage(answer.response_language)
-      setResult({ ...answer, submittedQuestion: trimmed })
+      const answer = await askQuestion(request.query, request.language, request.profile, request)
+      if (request.autoLanguage) changeLanguage(answer.response_language)
+      setProgress({ answers: {}, step: 0 })
+      setPrompting(Boolean(answer.missing_facts?.length) && (!answer.answer || request.continueInterview))
+      const unresolved = request.replyField && answer.missing_facts?.some((item) => item.field === request.replyField)
+      handsFree.current = Boolean(request.voice) && !unresolved
+      setRetryPrompt(false)
+      setResult({ ...answer, request })
       setProfile(answer.farmer_profile)
       saveFarmerProfile(answer.farmer_profile)
+      if (request.clearInput) setQuestion('')
     } catch (failure) {
       setQueryError(failure.code || 'requestFailed')
     } finally {
@@ -61,24 +91,108 @@ function App() {
     }
   }
 
-  const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage) => {
-    if (Object.hasOwn(copy, detectedLanguage)) {
-      changeLanguage(detectedLanguage)
-      return submitQuestion(transcript, detectedLanguage)
+  function submitQuestion(value, { fresh = false, inputLanguage = language, responseLanguage, autoLanguage, fact, spoken = false } = {}) {
+    const context = !fresh && result ? {
+      question: (result.normalized_query_en || result.request.query).slice(0, 3000),
+      answer: result.answer.slice(0, 3000),
+      follow_up: fact?.prompt,
+    } : undefined
+    return sendQuestion({
+      query: value.trim(), language: inputLanguage, profile: { ...profile, ...progress.answers },
+      context, autoLanguage, clearInput: true, voice: spoken, continueInterview: Boolean(fact), replyField: fact?.field,
+      responseLanguage: responseLanguage ?? (!fresh && !autoLanguage ? result?.request.responseLanguage : undefined),
+    })
+  }
+
+  function repeatAnswer(code) {
+    return sendQuestion({
+      ...result.request, language: code, responseLanguage: code, profile: { ...result.farmer_profile, ...progress.answers },
+      autoLanguage: false, clearInput: false,
+    })
+  }
+
+  function selectLanguage(code) {
+    changeLanguage(code)
+    if (result && result.response_language !== code) void repeatAnswer(code)
+  }
+
+  const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage, target) => {
+    if (target) {
+      if (isStopReply(transcript)) {
+        handsFree.current = false
+        return
+      }
+      const choice = spokenChoice(target, transcript)
+      if (choice !== undefined) return answerFollowUp(target, choice, true)
+      if (target.options.length || isShortConfirmation(transcript)) {
+        setQueryError('confirmVoiceReply')
+        if (!retryPrompt) {
+          setRetryPrompt(true)
+          setPrompting(true)
+        }
+        return
+      }
+      return submitQuestion(transcript, {
+        fact: target, inputLanguage: recordingLanguage, responseLanguage: recordingLanguage, spoken: true,
+      })
     }
-    // Browser speech recognition uses the selected locale rather than returning a language code.
-    return submitQuestion(transcript, recordingLanguage, { useAnswerLanguage: true })
+    const detected = Object.hasOwn(copy, detectedLanguage)
+    if (detected) changeLanguage(detectedLanguage)
+    const replyLanguage = detected ? detectedLanguage : recordingLanguage
+    return submitQuestion(transcript, {
+      inputLanguage: replyLanguage, responseLanguage: detected ? replyLanguage : undefined,
+      autoLanguage: !detected, spoken: true,
+    })
   })
   const busy = asking || voice.phase !== 'idle'
   const listening = voice.phase === 'recording'
   const error = queryError || voice.error
 
-  function answerFollowUp(fact, value) {
-    const { submittedQuestion, response_language: answerLanguage, farmer_profile: priorFacts } = result
-    if (fact.type === 'text') {
-      return submitQuestion(`${submittedQuestion}\n${fact.prompt} ${value}`, answerLanguage, { facts: priorFacts, followUp: true })
+  function answerFollowUp(fact, value, spoken = false) {
+    const answerLanguage = result.response_language
+    audio.stop()
+    voice.clearError()
+    setQueryError(null)
+    setRetryPrompt(false)
+    if (fact.type === 'text' && !spoken) {
+      return submitQuestion(value, { fact, inputLanguage: answerLanguage, responseLanguage: answerLanguage })
     }
-    return submitQuestion(submittedQuestion, answerLanguage, { facts: { ...priorFacts, [fact.field]: value }, followUp: true })
+    const next = advance(progress, fact, value)
+    if ((fact.step !== undefined || value === 'PB') && next.answers[fact.field] !== false && currentQuestion(result, next)) {
+      setProgress(next)
+      handsFree.current = spoken
+      setPrompting(true)
+      return
+    }
+    return sendQuestion({
+      ...result.request, language: answerLanguage, responseLanguage: answerLanguage,
+      continueInterview: true, replyField: fact.field,
+      profile: { ...result.farmer_profile, ...next.answers }, autoLanguage: false, clearInput: false, voice: spoken,
+    })
+  }
+
+  function startVoice(target = null) {
+    audio.stop()
+    setQueryError(null)
+    setVoiceTarget(target)
+    if (target) {
+      handsFree.current = true
+      voicePanel.current?.scrollIntoView({ block: 'center' })
+    }
+    void voice.start(target, target ? result.response_language : language)
+  }
+
+  function resetConversation() {
+    audio.stop()
+    voice.clearError()
+    retryRequest.current = null
+    setProgress({ answers: {}, step: 0 })
+    setPrompting(false)
+    handsFree.current = false
+    setRetryPrompt(false)
+    setResult(null)
+    setQuestion('')
+    setQueryError(null)
   }
 
   return (
@@ -89,7 +203,7 @@ function App() {
           className="flex w-fit max-w-full gap-1 rounded-full border border-[#ccd8ca] bg-white p-1">
           {languages.map(({ code, label }) => (
             <button key={code} type="button" lang={code} aria-pressed={language === code} disabled={busy}
-              onClick={() => changeLanguage(code)}
+              onClick={() => selectLanguage(code)}
               className="min-h-12 cursor-pointer rounded-full px-3 text-base font-semibold text-[#164a33] hover:bg-[#e5eee1] aria-pressed:bg-[#165637] aria-pressed:text-white aria-pressed:hover:bg-[#10442b] sm:px-4">
               {label}
             </button>
@@ -109,24 +223,21 @@ function App() {
             <button type="button" disabled={busy} className="min-h-12 cursor-pointer px-2 font-semibold text-[#165637] underline"
               onClick={() => {
                 if (!clearFarmerProfile()) return
-                audio.stop()
                 setProfile(null)
-                setResult(null)
+                resetConversation()
               }}>
               {text.resetProfile}
             </button>
           </section>
         )}
 
-        <section className="rounded-2xl border border-[#d8dfd1] bg-white p-4 sm:p-6">
+        <section ref={voicePanel} className="rounded-2xl border border-[#d8dfd1] bg-white p-4 sm:p-6">
           <div className="mb-5 flex flex-col items-center gap-4 text-center">
             <button type="button" className="mic-button" data-listening={listening}
               aria-label={listening ? text.stop : text.record} disabled={busy && !listening}
               onClick={() => {
                 if (listening) return voice.stop()
-                audio.stop()
-                setQueryError(null)
-                void voice.start()
+                startVoice(prompting ? fact : null)
               }}>
               <span className="mic-icon" aria-hidden="true"><span /></span>
             </button>
@@ -134,6 +245,9 @@ function App() {
               <p className="text-[#365442]" role="status">
                 {asking ? text.asking : text.voiceStatus[voice.phase] || text.record}
               </p>
+              {voiceTarget && voice.phase !== 'idle' && (
+                <p data-result-language lang={result.response_language} className="mt-2">{voiceTarget.prompt}</p>
+              )}
               {voice.phase !== 'idle' && (
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {listening && (
@@ -142,7 +256,7 @@ function App() {
                     </span>
                   )}
                   <button type="button" className="min-h-12 cursor-pointer px-2 font-semibold text-[#165637] underline"
-                    onClick={voice.cancel}>{text.cancel}</button>
+                    onClick={() => { handsFree.current = false; voice.cancel() }}>{text.cancel}</button>
                 </div>
               )}
             </div>
@@ -161,10 +275,20 @@ function App() {
             </div>
           </form>
           {error && <p role="alert" className="mt-3 text-[#8b2b23]">{text.errors[error] || text.errors.requestFailed}</p>}
+          {['requestFailed', 'DB_UNAVAILABLE', 'LLM_UNAVAILABLE', 'RATE_LIMITED'].includes(queryError) && retryRequest.current && (
+            <button type="button" disabled={busy} className="min-h-12 cursor-pointer font-semibold underline"
+              onClick={() => void sendQuestion(retryRequest.current)}>{text.retry}</button>
+          )}
+          {result && (
+            <button type="button" disabled={busy} className="mt-2 min-h-12 cursor-pointer font-semibold underline"
+              onClick={resetConversation}>{text.newConversation}</button>
+          )}
         </section>
 
         {result && (
           <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp}
+            fact={fact} prompting={prompting} onReplay={() => { handsFree.current = false; setPrompting(false) }}
+            onVoiceReply={startVoice} onRetryAnswer={() => void repeatAnswer(result.response_language)}
             onChecklist={(scheme) => {
               audio.stop()
               setChecklistScheme(scheme)
@@ -179,7 +303,7 @@ function App() {
           <ul className="grid gap-3 sm:grid-cols-3">
             {text.examples.map((example) => (
               <li key={example}>
-                <button type="button" disabled={busy} onClick={() => void submitQuestion(example)}
+                <button type="button" disabled={busy} onClick={() => void submitQuestion(example, { fresh: true })}
                   className="h-full w-full rounded-xl border border-[#c9d8c8] bg-white px-4 py-4 text-left leading-relaxed enabled:cursor-pointer enabled:hover:bg-[#e5eee1] disabled:opacity-60">
                   {example}
                 </button>

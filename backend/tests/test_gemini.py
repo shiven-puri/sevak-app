@@ -1,5 +1,6 @@
 import io
 import json
+from urllib.error import HTTPError
 
 import pytest
 from pydantic import SecretStr
@@ -72,6 +73,27 @@ def test_invalid_or_truncated_extraction_is_rejected(client, monkeypatch, payloa
     fake_response(monkeypatch, payload)
     with pytest.raises(GeminiError, match="invalid structured response"):
         client.extract_facts("fixture query", "en")
+
+
+@pytest.mark.parametrize(("status", "attempts"), [(503, 2), (429, 1)])
+def test_transient_provider_failure_retries_without_retrying_rate_limit(monkeypatch, status, attempts):
+    calls = []
+
+    def fake_open(request, *, timeout):
+        calls.append(request)
+        if len(calls) == 1:
+            raise HTTPError(request.full_url, status, "private upstream detail", {}, io.BytesIO())
+        return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(gemini_http, "urlopen", fake_open)
+    monkeypatch.setattr(gemini_http, "sleep", lambda _: None)
+    if status == 429:
+        with pytest.raises(GeminiError) as failure:
+            gemini_http.post_json("model", "generateContent", {}, "fixture-key", purpose="generation")
+        assert failure.value.status_code == 429
+    else:
+        assert gemini_http.post_json("model", "generateContent", {}, "fixture-key", purpose="generation") == {"ok": True}
+    assert len(calls) == attempts
 
 
 def test_query_embedding_uses_retrieval_query_and_normalizes(client, monkeypatch):

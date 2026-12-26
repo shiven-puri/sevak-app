@@ -122,7 +122,11 @@ Returns the verified printable document checklist directly from PostgreSQL `sche
 ---
 
 ### `POST /api/v1/query`
-Core hybrid SQL + RAG endpoint. Stateless: client sends `farmer_profile` from `localStorage` and receives the merged `farmer_profile` back.
+Core hybrid SQL + RAG endpoint. The client sends and receives the merged `farmer_profile`. The optional `context` object carries the previous standalone `question`, previous `answer`, and an optional `follow_up` prompt from the open conversation. Gemini uses that context to resolve references and extracts new facts only from the latest turn. The optional `response_language` overrides automatic language detection for answer text, scheme labels and follow-up prompts.
+
+Successful answers show only cited schemes. The API sends follow-up prompts only for cited, potentially eligible schemes when the user requests a personal eligibility check. Information requests can still show checklists. An answer without supporting evidence returns no scheme cards or follow-ups.
+
+If grounded answer generation or embedding fails after eligibility has been checked, the response retains the scheme results with empty citations and follow-up lists and `answer_error` set to `LLM_UNAVAILABLE` or `RATE_LIMITED`.
 
 - **Request body:**
 ```json

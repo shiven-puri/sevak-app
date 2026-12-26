@@ -27,7 +27,7 @@ function release(session) {
   }
 }
 
-export function useAnswerAudio(result) {
+export function useAnswerAudio(result, onEnded) {
   const answer = result?.answer
   const language = result?.response_language
   const current = useRef(null)
@@ -58,6 +58,12 @@ export function useAnswerAudio(result) {
     if (error === 'audioUnavailable') prepared.current.browser = false
   }
 
+  function completed(session) {
+    if (current.current !== session) return
+    finish(session)
+    onEnded?.()
+  }
+
   function useBrowserSpeech(session) {
     const synthesis = window.speechSynthesis
     const Utterance = window.SpeechSynthesisUtterance
@@ -74,7 +80,7 @@ export function useAnswerAudio(result) {
       if (voice) utterance.voice = voice
       session.utterance = utterance
       utterance.onstart = () => { if (current.current === session) setHasPlayed(true) }
-      utterance.onend = () => finish(session)
+      utterance.onend = () => completed(session)
       utterance.onerror = (event) => finish(session, event.error === 'not-allowed' ? 'tapToPlay' : 'audioUnavailable')
       synthesis.speak(utterance)
       if (current.current === session) setPhase('playing')
@@ -99,7 +105,7 @@ export function useAnswerAudio(result) {
       }
       session.url = URL.createObjectURL(cached.blob)
       session.audio = new Audio(session.url)
-      session.audio.onended = () => finish(session)
+      session.audio.onended = () => completed(session)
       await session.audio.play()
       if (current.current === session) {
         session.audio.onerror = () => {

@@ -89,6 +89,12 @@ class SchemeDatabase:
                        OR %(is_income_tax_payer)s::boolean IS FALSE)
                   AND (excludes_govt_employees IS NOT TRUE OR %(is_govt_employee)s::boolean IS NULL
                        OR %(is_govt_employee)s::boolean IS FALSE)
+                  AND (extra_rules->>'pm_kisan_family_land' IS NULL OR %(pm_kisan_family_land)s::boolean IS NULL
+                       OR (extra_rules->>'pm_kisan_family_land')::boolean = %(pm_kisan_family_land)s::boolean)
+                  AND (extra_rules->>'pm_kisan_land_history' IS NULL OR %(pm_kisan_land_history)s::boolean IS NULL
+                       OR (extra_rules->>'pm_kisan_land_history')::boolean = %(pm_kisan_land_history)s::boolean)
+                  AND (extra_rules->>'pm_kisan_no_exclusions' IS NULL OR %(pm_kisan_no_exclusions)s::boolean IS NULL
+                       OR (extra_rules->>'pm_kisan_no_exclusions')::boolean = %(pm_kisan_no_exclusions)s::boolean)
             )
             SELECT schemes.*, candidates.id IS NOT NULL AS passes_sql
             FROM public.schemes AS schemes LEFT JOIN candidates USING (id)

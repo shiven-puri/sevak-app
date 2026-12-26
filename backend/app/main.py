@@ -85,7 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(503, "DB_UNAVAILABLE", "The scheme database is temporarily unavailable.")
 
     @app.exception_handler(GeminiError)
-    async def gemini_error(_request: Request, _error: GeminiError) -> JSONResponse:
+    async def gemini_error(_request: Request, error: GeminiError) -> JSONResponse:
+        if error.status_code == 429:
+            return error_response(429, "RATE_LIMITED", "The language service has reached a request limit.")
         return error_response(503, "LLM_UNAVAILABLE", "The language service is temporarily unavailable.")
 
     @app.exception_handler(RequestValidationError)

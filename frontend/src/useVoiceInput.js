@@ -76,7 +76,7 @@ export function useVoiceInput(language, onTranscript) {
   function complete(session, value, detectedLanguage) {
     const transcript = value?.trim()
     if (finish(session, transcript ? null : 'noSpeech') && transcript) {
-      onTranscript(transcript, session.language, detectedLanguage)
+      onTranscript(transcript, session.language, detectedLanguage, session.target)
     }
   }
 
@@ -163,7 +163,7 @@ export function useVoiceInput(language, onTranscript) {
       if (!audio.size) return finish(session, 'noSpeech')
       setPhase('transcribing')
       try {
-        const result = await transcribeAudio(audio, session.controller.signal)
+        const result = await transcribeAudio(audio, session.controller.signal, session.target ? session.language : undefined)
         complete(session, result.transcript, result.detected_language)
       } catch (failure) {
         if (current.current !== session) return
@@ -189,9 +189,9 @@ export function useVoiceInput(language, onTranscript) {
     setPhase('recording')
   }
 
-  async function start() {
+  async function start(target = null, recordingLanguage = language) {
     if (current.current) return
-    const session = { language, controller: new AbortController() }
+    const session = { language: recordingLanguage, target, controller: new AbortController() }
     current.current = session
     setError(null)
     setElapsed(0)

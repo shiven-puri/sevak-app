@@ -1,4 +1,5 @@
 import json
+from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -7,7 +8,9 @@ API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 class GeminiError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def post_json(model: str, operation: str, payload: dict, credential: str, *, purpose: str) -> dict:
@@ -19,15 +22,22 @@ def post_json(model: str, operation: str, payload: dict, credential: str, *, pur
         method="POST",
     )
     request.add_unredirected_header("x-goog-api-key", credential)
-    try:
-        with urlopen(request, timeout=30) as response:
-            result = json.load(response)
-        if not isinstance(result, dict):
-            raise ValueError("Expected a response object")
-        return result
-    except HTTPError as error:
-        raise GeminiError(f"Gemini {purpose} request failed (HTTP {error.code}).") from None
-    except (URLError, TimeoutError):
-        raise GeminiError(f"Could not reach the Gemini {purpose} API.") from None
-    except ValueError:
-        raise GeminiError(f"Gemini returned an invalid {purpose} response.") from None
+    for attempt in range(2):
+        try:
+            with urlopen(request, timeout=30) as response:
+                result = json.load(response)
+            if not isinstance(result, dict):
+                raise ValueError("Expected a response object")
+            return result
+        except HTTPError as error:
+            error.close()
+            if attempt or error.code not in (500, 502, 503, 504):
+                raise GeminiError(
+                    f"Gemini {purpose} request failed (HTTP {error.code}).", status_code=error.code,
+                ) from None
+        except (URLError, TimeoutError):
+            if attempt:
+                raise GeminiError(f"Could not reach the Gemini {purpose} API.") from None
+        except ValueError:
+            raise GeminiError(f"Gemini returned an invalid {purpose} response.") from None
+        sleep(1)

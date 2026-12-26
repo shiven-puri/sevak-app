@@ -20,11 +20,13 @@ export async function speechProvider(signal) {
   return body.stt_provider
 }
 
-export function askQuestion(query, language, profile) {
+export function askQuestion(query, language, profile, { context, responseLanguage } = {}) {
   return request('/query', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, ui_language: language, farmer_profile: profile ?? {} }),
+    body: JSON.stringify({
+      query, ui_language: language, farmer_profile: profile ?? {}, context, response_language: responseLanguage,
+    }),
   })
 }
 
@@ -32,11 +34,12 @@ export function getChecklist(schemeId, language, signal) {
   return request(`/schemes/${encodeURIComponent(schemeId)}/checklist?lang=${encodeURIComponent(language)}`, { signal })
 }
 
-export function transcribeAudio(audio, signal) {
+export function transcribeAudio(audio, signal, replyLanguage) {
   const extension = audio.type.split(';')[0].split('/')[1] || 'webm'
   const form = new FormData()
   form.append('audio', audio, `recording.${extension}`)
-  // Without a language hint, Sarvam detects the spoken language from the clip.
+  // Very short replies have little language context. Keep initial questions auto-detected.
+  if (replyLanguage) form.append('language_hint', replyLanguage)
   return request('/stt', { method: 'POST', body: form, signal })
 }
 

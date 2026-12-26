@@ -16,10 +16,21 @@ FarmerField = Literal[
     "has_existing_electric_pump",
     "wants_crop_diversification",
     "has_aadhaar_seeded_bank",
+    "pm_kisan_family_land",
+    "pm_kisan_land_history",
+    "pm_kisan_no_exclusions",
 ]
 
 
-class FarmerProfile(BaseModel):
+class ConversationContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=3000)
+    answer: str = Field(max_length=3000)
+    follow_up: str | None = Field(default=None, max_length=1500)
+
+
+class ExtractedFarmerFacts(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
@@ -32,6 +43,13 @@ class FarmerProfile(BaseModel):
     has_existing_electric_pump: StrictBool | None = None
     wants_crop_diversification: StrictBool | None = None
     has_aadhaar_seeded_bank: StrictBool | None = None
+
+
+class FarmerProfile(ExtractedFarmerFacts):
+    # Only the profile submitted by the user can supply these confirmations.
+    pm_kisan_family_land: StrictBool | None = None
+    pm_kisan_land_history: StrictBool | None = None
+    pm_kisan_no_exclusions: StrictBool | None = None
 
 
 class MissingFactOption(BaseModel):

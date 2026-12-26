@@ -14,7 +14,7 @@ def test_cli_dry_run_validates_all_starter_seeds(tmp_path):
         cwd=tmp_path, capture_output=True, text=True, check=True, timeout=15,
     )
 
-    assert "Dry run: 5 schemes validated, 20 chunks prepared." in result.stdout
+    assert "Dry run: 5 schemes validated, 21 chunks prepared." in result.stdout
 
 
 @pytest.mark.parametrize(("invalid", "message"), [

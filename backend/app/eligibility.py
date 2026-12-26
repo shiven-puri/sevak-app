@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from backend.app.models import ApplicantType, EligibilityStatus, FarmerField, FarmerProfile
+from backend.app.models import ApplicantType, EligibilityStatus, ExtractedFarmerFacts, FarmerField, FarmerProfile
 
 StateCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
 Acres = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
@@ -20,6 +20,9 @@ class ExtraRules(BaseModel):
     has_existing_electric_pump: StrictBool | None = None
     wants_crop_diversification: StrictBool | None = None
     has_aadhaar_seeded_bank: StrictBool | None = None
+    pm_kisan_family_land: StrictBool | None = None
+    pm_kisan_land_history: StrictBool | None = None
+    pm_kisan_no_exclusions: StrictBool | None = None
 
 
 class SchemeRules(BaseModel):
@@ -120,6 +123,9 @@ def evaluate_eligibility(profile: FarmerProfile, rules: SchemeRules) -> Eligibil
         "has_existing_electric_pump",
         "wants_crop_diversification",
         "has_aadhaar_seeded_bank",
+        "pm_kisan_family_land",
+        "pm_kisan_land_history",
+        "pm_kisan_no_exclusions",
     )
     for field_name in boolean_rules:
         expected = getattr(rules.extra_rules, field_name)
@@ -134,9 +140,10 @@ def evaluate_eligibility(profile: FarmerProfile, rules: SchemeRules) -> Eligibil
     return result
 
 
-def merge_profiles(prior: FarmerProfile, new: FarmerProfile) -> FarmerProfile:
+def merge_profiles(prior: FarmerProfile, new: ExtractedFarmerFacts) -> FarmerProfile:
     """Apply known new facts while keeping prior values for unknown facts."""
-    return FarmerProfile.model_validate(prior.model_dump() | new.model_dump(exclude_none=True))
+    extracted = new.model_dump(include=set(ExtractedFarmerFacts.model_fields), exclude_none=True)
+    return FarmerProfile.model_validate(prior.model_dump() | extracted)
 
 
 def to_acres(area: float, unit: Literal["acre", "hectare", "kanal"]) -> float:

@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { isShortConfirmation, spokenChoice } from '../src/spokenReply.js'
+import { advance, currentQuestion } from '../src/interview.js'
+
+test('recognizes a short confirmation but leaves complete sentences to context', () => {
+  assert.equal(isShortConfirmation('हाँ!'), true)
+  assert.equal(isShortConfirmation('ਨਹੀਂ ਜੀ।'), true)
+  assert.equal(isShortConfirmation('Yes, I farm in Punjab.'), false)
+})
+
+const history = { field: 'pm_kisan_land_history', type: 'boolean' }
+const exclusions = { field: 'pm_kisan_no_exclusions', type: 'boolean' }
+const start = { answers: {}, step: 0 }
+
+test('ownership takes the short path, later inheritance requires its own record check', () => {
+  const result = { response_language: 'en', missing_facts: [history] }
+  const first = currentQuestion(result, start)
+  assert.equal(advance(start, first, true).answers[history.field], true)
+  const later = advance(start, first, false)
+  assert.equal(later.answers[history.field], undefined)
+  const inherited = currentQuestion(result, later)
+  assert.equal(advance(later, inherited, false).answers[history.field], false)
+  const transfer = advance(later, inherited, true)
+  const registered = currentQuestion(result, transfer)
+  assert.match(registered.prompt, /land records/)
+  assert.equal(advance(transfer, registered, false).answers[history.field], false)
+  assert.equal(advance(transfer, registered, true).answers[history.field], true)
+})
+
+test('negative screens skip only the covered details in each language', () => {
+  for (const language of ['en', 'hi', 'pa']) {
+    const result = { response_language: language, missing_facts: [exclusions] }
+    let progress = start
+    const prompts = new Set()
+    for (let i = 0; i < 7; i++) {
+      const fact = currentQuestion(result, progress)
+      prompts.add(fact.prompt)
+      assert.equal(progress.answers[exclusions.field], undefined)
+      assert.equal(advance(progress, fact, undefined), progress)
+      assert.equal(spokenChoice(fact, 'maybe'), undefined)
+      assert.equal(spokenChoice(fact, fact.options[0].label), false)
+      progress = advance(progress, fact, false)
+    }
+    assert.equal(prompts.size, 7)
+    assert.equal(currentQuestion(result, progress), null)
+    assert.equal(progress.answers[exclusions.field], true)
+  }
+})
+
+test('adaptive screening agrees with all 1,024 combinations of the ten original exclusions', () => {
+  const result = { response_language: 'en', missing_facts: [exclusions] }
+  for (let mask = 0; mask < 1024; mask++) {
+    const flags = Array.from({ length: 10 }, (_, i) => Boolean(mask & (1 << i)))
+    const [institution, duplicate, tax, constitutional, minister, mayor, job, pension, professional, nri] = flags
+    const replies = [institution, duplicate, tax]
+    const office = constitutional || minister || mayor
+    replies.push(office)
+    if (office) replies.push(constitutional, minister, mayor)
+    replies.push(job || pension)
+    if (job || pension) replies.push(job, pension)
+    replies.push(professional, nri)
+
+    let progress = start
+    for (const reply of replies) {
+      const fact = currentQuestion(result, progress)
+      if (!fact) break
+      progress = advance(progress, fact, reply)
+    }
+    assert.equal(progress.answers[exclusions.field], !flags.some(Boolean), String(mask))
+  }
+})
+
+test('a broad yes can still clear both groups when the specific exclusions do not apply', () => {
+  const result = { response_language: 'en', missing_facts: [exclusions] }
+  let progress = start
+  for (const value of [false, false, false, true, false, false, false, true]) {
+    progress = advance(progress, currentQuestion(result, progress), value)
+  }
+  const job = currentQuestion(result, progress)
+  assert.match(job.prompt, /MTS, Class four and Group D/)
+  progress = advance(progress, job, false)
+  const pension = currentQuestion(result, progress)
+  assert.match(pension.prompt, /ten thousand rupees a month or more/)
+  assert.equal(advance(progress, pension, true).answers[exclusions.field], false)
+  for (const value of [false, false, false]) {
+    progress = advance(progress, currentQuestion(result, progress), value)
+  }
+  assert.equal(progress.answers[exclusions.field], true)
+})
+
+test('matches localized boolean options and never takes an unclear exclusion response as confirmation', () => {
+  const normal = { field: 'owns_land', type: 'boolean', options: [{ value: false, label: 'No' }] }
+  assert.equal(spokenChoice(normal, 'ਨਹੀਂ'), false)
+  assert.equal(spokenChoice(normal, 'हाँ।'), true)
+  const exclusions = {
+    field: 'pm_kisan_no_exclusions', type: 'boolean',
+    options: [{ value: false, label: 'An exclusion applies' }, { value: true, label: 'None apply' }],
+  }
+  assert.equal(spokenChoice(exclusions, 'None apply.'), true)
+  assert.equal(spokenChoice(exclusions, 'An exclusion applies.'), false)
+  assert.equal(spokenChoice(exclusions, 'No.'), undefined)
+  assert.equal(spokenChoice(exclusions, 'I’m not sure.'), undefined)
+})

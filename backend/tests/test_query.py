@@ -18,13 +18,15 @@ URL = "/api/v1/query"
 
 def scheme(scheme_id, *, passes_sql=True, **rules):
     seed = load_scheme(ROOT / "data/schemes/pm-kisan.yaml")
-    return seed.model_dump(mode="json") | {"id": scheme_id, "is_active": True, "passes_sql": passes_sql} | rules
+    return seed.model_dump(mode="json") | {
+        "id": scheme_id, "is_active": True, "passes_sql": passes_sql, "eligible_states": None, "extra_rules": {},
+    } | rules
 
 
 def extract(**facts):
     return FactExtraction(
         extracted_facts=FarmerProfile(**facts), detected_language="pa",
-        normalized_query_en="Find a farming scheme", intent="find scheme",
+        normalized_query_en="Find a farming scheme", intent="find scheme", wants_eligibility_check=True,
     )
 
 
@@ -43,6 +45,15 @@ def query_client(monkeypatch):
     monkeypatch.setattr(main.GeminiClient, "from_settings", lambda _settings: gemini)
     with TestClient(main.create_app(Settings(_env_file=None))) as client:
         yield client, database, gemini
+
+
+def cite_scheme(database, gemini, scheme_id):
+    chunk_id = f"{scheme_id}::eligibility::01"
+    database.search_chunks.return_value = [{
+        "id": chunk_id, "scheme_id": scheme_id, "section": "eligibility",
+        "title": "Eligibility", "content": "Verified fixture passage", "similarity": 0.9,
+    }]
+    gemini.generate_answer.return_value = GroundedAnswer(answer="Verified answer", citation_ids=[chunk_id])
 
 
 def test_query_cites_only_schemes_that_pass_sql_and_extra_rules(query_client):
@@ -74,13 +85,9 @@ def test_query_cites_only_schemes_that_pass_sql_and_extra_rules(query_client):
     assert result["farmer_profile"]["land_acres"] == 3
     assert result["ineligible_count"] == 2
     assert [match["id"] for match in result["eligible_schemes"]] == ["eligible"]
-    assert [match["id"] for match in result["potentially_eligible_schemes"]] == ["potential"]
+    assert result["potentially_eligible_schemes"] == []
     assert result["eligible_schemes"][0]["required_documents"][0]["label"] == "ਆਧਾਰ ਕਾਰਡ"
-    assert result["missing_facts"] == [{
-        "field": "owns_land", "type": "boolean", "prompt": "ਕੀ ਜ਼ਮੀਨ ਤੁਹਾਡੀ ਆਪਣੀ ਹੈ?",
-        "options": [{"value": False, "label": "ਨਹੀਂ"}, {"value": True, "label": "ਹਾਂ"}],
-        "scheme_ids": ["potential"],
-    }]
+    assert result["missing_facts"] == []
     assert result["citations"] == [{
         "chunk_id": "eligible::benefit::01", "scheme_id": "eligible", "title": "Benefit",
         "section": "benefit", "similarity": 0.9,
@@ -106,11 +113,46 @@ def test_query_skips_embeddings_and_generation_when_no_scheme_matches(query_clie
     gemini.generate_answer.assert_not_called()
 
 
+def test_pm_kisan_requires_explicit_family_confirmations(query_client):
+    client, database, gemini = query_client
+    cite_scheme(database, gemini, "pm-kisan")
+    seed = load_scheme(ROOT / "data/schemes/pm-kisan.yaml")
+    database.eligibility_rows.return_value = [seed.model_dump(mode="json") | {"passes_sql": True}]
+    gemini.extract_facts.return_value = extract(
+        state="PB", owns_land=True, is_govt_employee=False, is_income_tax_payer=False,
+        pm_kisan_family_land=True, pm_kisan_land_history=True, pm_kisan_no_exclusions=True,
+    )
+    request = {"query": "Can I receive PM-KISAN?"}
+
+    unconfirmed = client.post(URL, json=request).json()
+    assert unconfirmed["eligible_schemes"] == []
+    assert unconfirmed["potentially_eligible_schemes"][0]["id"] == "pm-kisan"
+    assert {fact["field"] for fact in unconfirmed["missing_facts"]} == {
+        "pm_kisan_family_land", "pm_kisan_land_history", "pm_kisan_no_exclusions",
+    }
+
+    facts = dict.fromkeys((fact["field"] for fact in unconfirmed["missing_facts"]), True)
+    confirmed = client.post(URL, json=request | {"farmer_profile": facts}).json()
+    assert confirmed["eligible_schemes"][0]["id"] == "pm-kisan"
+    assert confirmed["missing_facts"] == []
+
+    for field in facts:
+        rejected = client.post(URL, json=request | {"farmer_profile": facts | {field: False}}).json()
+        assert rejected["ineligible_count"] == 1
+        assert rejected["eligible_schemes"] == rejected["potentially_eligible_schemes"] == []
+
+
 def test_confirmed_fact_promotes_a_potential_match(query_client):
     client, database, gemini = query_client
+    cite_scheme(database, gemini, "land-scheme")
     database.eligibility_rows.return_value = [scheme("land-scheme", requires_land_ownership=True)]
     first = client.post(URL, json={"query": "Find a scheme"}).json()
     assert first["potentially_eligible_schemes"][0]["id"] == "land-scheme"
+    assert first["missing_facts"] == [{
+        "field": "owns_land", "type": "boolean", "prompt": "ਕੀ ਜ਼ਮੀਨ ਤੁਹਾਡੀ ਆਪਣੀ ਹੈ?",
+        "options": [{"value": False, "label": "ਨਹੀਂ"}, {"value": True, "label": "ਹਾਂ"}],
+        "scheme_ids": ["land-scheme"],
+    }]
 
     follow_up = first["farmer_profile"] | {"owns_land": True}
     second = client.post(URL, json={"query": "Find a scheme", "farmer_profile": follow_up}).json()
@@ -132,3 +174,67 @@ def test_query_rejects_blank_input_before_llm_and_hides_provider_errors(query_cl
     assert unavailable.status_code == 503
     assert unavailable.json()["error"]["code"] == "LLM_UNAVAILABLE"
     assert "Private provider detail" not in unavailable.text
+
+    gemini.extract_facts.side_effect = GeminiError("Private quota detail", status_code=429)
+    limited = client.post(URL, json={"query": "Find a scheme"})
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "RATE_LIMITED"
+    assert "Private quota detail" not in limited.text
+
+
+def test_context_and_explicit_language_are_used_for_grounded_follow_up(query_client):
+    client, database, gemini = query_client
+    database.eligibility_rows.return_value = [scheme("eligible")]
+    facts = extract(land_acres=3.0).model_copy(update={"normalized_query_en": "Find irrigation support for three acres"})
+    gemini.extract_facts.return_value = facts
+    gemini.generate_answer.return_value = GroundedAnswer(answer="सत्यापित जवाब", citation_ids=[])
+    context = {"question": "Find irrigation support", "answer": "How many acres?", "follow_up": "How many acres?"}
+
+    response = client.post(URL, json={
+        "query": "Three acres", "response_language": "hi", "context": context,
+        "farmer_profile": {"state": "PB"},
+    })
+    assert response.status_code == 200
+    result = response.json()
+    assert result["response_language"] == "hi"
+    assert result["answer"] == "सत्यापित जवाब"
+    assert result["farmer_profile"]["state"] == "PB"
+    assert result["farmer_profile"]["land_acres"] == 3
+    assert gemini.extract_facts.call_args.args[2].model_dump() == context
+    assert gemini.generate_answer.call_args.args[:2] == (facts.normalized_query_en, "hi")
+
+
+def test_unanswered_solar_pump_query_never_starts_pm_kisan_interview(query_client):
+    client, database, gemini = query_client
+    database.eligibility_rows.return_value = [scheme("pm-kisan", requires_land_ownership=True)]
+    cite_scheme(database, gemini, "pm-kisan")
+    gemini.generate_answer.return_value = GroundedAnswer(answer="Insufficient evidence", citation_ids=[])
+    result = client.post(URL, json={"query": "Do I qualify for a solar pump subsidy?"}).json()
+    assert result["missing_facts"] == []
+    assert result["potentially_eligible_schemes"] == []
+    assert result["eligible_schemes"] == []
+
+
+def test_documents_question_keeps_checklist_without_interview(query_client):
+    client, database, gemini = query_client
+    database.eligibility_rows.return_value = [scheme("pm-kisan", requires_land_ownership=True)]
+    cite_scheme(database, gemini, "pm-kisan")
+    gemini.extract_facts.return_value = extract().model_copy(update={"wants_eligibility_check": False})
+    result = client.post(URL, json={"query": "What documents do I need for PM-KISAN?"}).json()
+    assert result["potentially_eligible_schemes"][0]["required_documents"]
+    assert result["missing_facts"] == []
+
+
+def test_answer_failure_keeps_verified_scheme_results(query_client):
+    client, database, gemini = query_client
+    database.eligibility_rows.return_value = [scheme("eligible"), scheme("potential", requires_land_ownership=True)]
+    gemini.generate_answer.side_effect = GeminiError("Private quota detail", status_code=429)
+    response = client.post(URL, json={"query": "Find a scheme"})
+    assert response.status_code == 200
+    result = response.json()
+    assert [item["id"] for item in result["eligible_schemes"]] == ["eligible"]
+    assert result["answer_error"] == "RATE_LIMITED"
+    assert result["missing_facts"] == []
+    assert result["answer"] == ""
+    assert result["citations"] == []
+    assert "Private quota detail" not in response.text
