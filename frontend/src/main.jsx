@@ -1,9 +1,9 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { askQuestion } from './api.js'
+import { askQuestion, matchInterviewReply } from './api.js'
 import { Checklist } from './Checklist.jsx'
 import { copy, languages } from './i18n.js'
-import { advance, currentQuestion } from './interview.js'
+import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
 import { isShortConfirmation, isStopReply, spokenChoice } from './spokenReply.js'
@@ -35,10 +35,14 @@ function App() {
     const labels = next.options.map((option) => option.label).join(', ')
     const messages = copy[result.response_language]
     const first = !progress.step && !Object.keys(progress.answers).length
-    const hint = first && result.request.voice ? messages.voiceIntro : ''
+    const hint = first && result.request.voice && !progress.review ? messages.voiceIntro : ''
     const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
     const choices = next.type === 'boolean' ? messages.sayYesNo : labels
-    return { answer: [retry || hint, next.prompt, choices].filter(Boolean).join(' '), response_language: result.response_language }
+    const allowDetails = next.field.startsWith('pm_kisan_') && !retryPrompt
+    return {
+      answer: [retry || hint, next.prompt, allowDetails ? '' : choices].filter(Boolean).join(' '),
+      response_language: result.response_language,
+    }
   }, [result, progress, prompting, retryPrompt])
   const audio = useAnswerAudio(speech, () => {
     if (!fact || document.hidden) return
@@ -116,6 +120,34 @@ function App() {
     if (result && result.response_language !== code) void repeatAnswer(code)
   }
 
+  async function interpretReply(transcript) {
+    const prompts = pendingPrompts(result, progress)
+    setAsking(true)
+    try {
+      const replies = await matchInterviewReply(transcript, prompts)
+      const review = reviewReplies(result.response_language, prompts, replies)
+      if (review) {
+        setRetryPrompt(false)
+        setProgress({ ...progress, review })
+        setPrompting(true)
+        return
+      }
+    } catch {
+      // The existing one-question voice and tap controls work without Gemini.
+    } finally {
+      setAsking(false)
+    }
+    retryVoiceReply()
+  }
+
+  function retryVoiceReply() {
+    setQueryError('confirmVoiceReply')
+    if (!retryPrompt) {
+      setRetryPrompt(true)
+      setPrompting(true)
+    }
+  }
+
   const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage, target) => {
     if (target) {
       if (isStopReply(transcript)) {
@@ -124,14 +156,10 @@ function App() {
       }
       const choice = spokenChoice(target, transcript)
       if (choice !== undefined) return answerFollowUp(target, choice, true)
-      if (target.options.length || isShortConfirmation(transcript)) {
-        setQueryError('confirmVoiceReply')
-        if (!retryPrompt) {
-          setRetryPrompt(true)
-          setPrompting(true)
-        }
-        return
+      if (target.field.startsWith('pm_kisan_') && transcript.trim().split(/\s+/).length > 1) {
+        return interpretReply(transcript)
       }
+      if (target.options.length || isShortConfirmation(transcript)) return retryVoiceReply()
       return submitQuestion(transcript, {
         fact: target, inputLanguage: recordingLanguage, responseLanguage: recordingLanguage, spoken: true,
       })
@@ -157,8 +185,9 @@ function App() {
     if (fact.type === 'text' && !spoken) {
       return submitQuestion(value, { fact, inputLanguage: answerLanguage, responseLanguage: answerLanguage })
     }
-    const next = advance(progress, fact, value)
-    if ((fact.step !== undefined || value === 'PB') && next.answers[fact.field] !== false && currentQuestion(result, next)) {
+    const next = applyReply(result, progress, fact, value)
+    const local = fact.step !== undefined || progress.review || value === 'PB'
+    if (local && !Object.values(next.answers).includes(false) && currentQuestion(result, next)) {
       setProgress(next)
       handsFree.current = spoken
       setPrompting(true)

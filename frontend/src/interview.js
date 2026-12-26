@@ -96,23 +96,82 @@ const exclusions = [
   ],
 ]
 
+const promptsByField = {
+  pm_kisan_family_land: [familyLand],
+  pm_kisan_land_history: [ownership, inheritance, registration],
+  pm_kisan_no_exclusions: exclusions,
+}
+const languageIndex = { en: 0, hi: 1, pa: 2 }
+
 export function currentQuestion(result, progress) {
+  if (progress.review) return progress.review
   const fact = result?.missing_facts?.find((item) => !Object.hasOwn(progress.answers, item.field))
   if (!fact) return null
-  const prompts = {
-    pm_kisan_family_land: [familyLand],
-    pm_kisan_land_history: [ownership, inheritance, registration],
-    pm_kisan_no_exclusions: exclusions,
-  }[fact.field]
+  const prompts = promptsByField[fact.field]
   if (!prompts) return fact
   const language = result.response_language
-  const index = { en: 0, hi: 1, pa: 2 }[language]
+  const index = languageIndex[language]
   const item = prompts[progress.step]
   const prompt = progress.detail === undefined ? (item.screen ?? item) : item.checks[progress.detail]
   return {
     ...fact, step: progress.step, prompt: prompt[index],
     options: yesNo[language].map((label, value) => ({ label, value: Boolean(value) })),
   }
+}
+
+// Include future questions, but never re-open a completed check or bypass a branch.
+export function pendingPrompts(result, progress) {
+  const current = currentQuestion(result, progress)
+  const index = languageIndex[result.response_language]
+  const prompts = []
+  for (const { field } of result.missing_facts) {
+    if (Object.hasOwn(progress.answers, field)) continue
+    const items = promptsByField[field] ?? []
+    const start = field === current.field ? progress.step : 0
+    for (const item of items.slice(start)) {
+      if (item === items[start] && field === current.field && progress.detail !== undefined) {
+        for (const check of item.checks.slice(progress.detail)) prompts.push(check[index])
+      } else {
+        prompts.push((item.screen ?? item)[index])
+      }
+    }
+  }
+  return prompts.filter((prompt) => !Object.hasOwn(progress.saved ?? {}, prompt))
+}
+
+export function reviewReplies(language, prompts, replies) {
+  const labels = yesNo[language]
+  const proposed = {}
+  const lines = []
+  for (const [index, prompt] of prompts.entries()) {
+    const value = replies[index]
+    if (typeof value !== 'boolean') continue
+    proposed[prompt] = value
+    lines.push(`${prompt} ${labels[Number(value)]}.`)
+  }
+  if (!lines.length) return null
+  const index = languageIndex[language]
+  const intro = ['I heard these answers.', 'मैंने ये जवाब सुने।', 'ਮੈਂ ਇਹ ਜਵਾਬ ਸੁਣੇ।'][index]
+  const confirm = ['Is that correct?', 'क्या यह सही है?', 'ਕੀ ਇਹ ਸਹੀ ਹੈ?'][index]
+  return {
+    field: 'confirmReplies', type: 'boolean', proposed,
+    prompt: [intro, ...lines, confirm].join(' '),
+    options: labels.map((label, value) => ({ label, value: Boolean(value) })),
+  }
+}
+
+export function applyReply(result, progress, fact, value) {
+  const { review, saved = {}, ...position } = progress
+  if (review && !value) return { ...position, saved }
+  const pending = { ...saved, ...review?.proposed }
+  let next = review ? position : advance(position, fact, value)
+  while (!Object.values(next.answers).includes(false)) {
+    const question = currentQuestion(result, next)
+    if (!question || !Object.hasOwn(pending, question.prompt)) break
+    next = advance(next, question, pending[question.prompt])
+    delete pending[question.prompt]
+  }
+  return { ...next, saved: pending }
 }
 
 // Collect the component answers locally. Only completed facts go to the SQL evaluator.

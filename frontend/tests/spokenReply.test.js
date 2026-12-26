@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isShortConfirmation, spokenChoice } from '../src/spokenReply.js'
-import { advance, currentQuestion } from '../src/interview.js'
+import { advance, applyReply, currentQuestion, pendingPrompts, reviewReplies } from '../src/interview.js'
 
 test('recognizes a short confirmation but leaves complete sentences to context', () => {
   assert.equal(isShortConfirmation('हाँ!'), true)
@@ -12,6 +12,37 @@ test('recognizes a short confirmation but leaves complete sentences to context',
 const history = { field: 'pm_kisan_land_history', type: 'boolean' }
 const exclusions = { field: 'pm_kisan_no_exclusions', type: 'boolean' }
 const start = { answers: {}, step: 0 }
+
+test('natural replies need confirmation and skip only answered questions along the chosen path', () => {
+  for (const language of ['en', 'hi', 'pa']) {
+    const result = { response_language: language, missing_facts: [
+      { field: 'pm_kisan_family_land', type: 'boolean' }, history, exclusions,
+    ] }
+    const prompts = pendingPrompts(result, start)
+    const review = reviewReplies(language, prompts, { 0: true, 1: true, 6: false })
+    const draft = { ...start, review }
+    assert.equal(currentQuestion(result, draft).field, 'confirmReplies')
+    assert.deepEqual(draft.answers, {})
+    const rejected = applyReply(result, draft, review, false)
+    assert.equal(currentQuestion(result, rejected).prompt, prompts[0])
+    assert.deepEqual(rejected.saved, {})
+    let progress = applyReply(result, draft, review, true)
+    assert.deepEqual(progress.answers, { pm_kisan_family_land: true, pm_kisan_land_history: true })
+    assert.equal(currentQuestion(result, progress).prompt, prompts[4])
+    for (let i = 0; i < 2; i++) progress = applyReply(result, progress, currentQuestion(result, progress), false)
+    assert.equal(currentQuestion(result, progress).prompt, prompts[7])
+    assert.equal(progress.answers.pm_kisan_no_exclusions, undefined)
+    assert.equal(reviewReplies(language, prompts, {}), null)
+  }
+})
+
+test('an exclusion in a confirmed reply stops the interview without clearing the other checks', () => {
+  const result = { response_language: 'en', missing_facts: [exclusions] }
+  const prompts = pendingPrompts(result, start)
+  const review = reviewReplies('en', prompts, { 0: false, 1: true, 2: false })
+  const next = applyReply(result, { ...start, review }, review, true)
+  assert.equal(next.answers.pm_kisan_no_exclusions, false)
+})
 
 test('ownership takes the short path, later inheritance requires its own record check', () => {
   const result = { response_language: 'en', missing_facts: [history] }

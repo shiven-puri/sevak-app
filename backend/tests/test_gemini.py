@@ -107,6 +107,18 @@ def test_query_embedding_uses_retrieval_query_and_normalizes(client, monkeypatch
     assert payload["content"]["parts"] == [{"text": "Crop residue subsidy"}]
 
 
+def test_interview_replies_require_transcript_evidence(client, monkeypatch):
+    questions = ["Is the land registered in your name?", "Did you own it in 2019?"]
+    transcript = "Yes, it has been mine since 2015."
+    first = {"question": 0, "value": True, "quote": "Yes"}
+    second = {"question": 1, "value": True, "quote": "mine since 2015"}
+    fake_response(monkeypatch, generated({"replies": [first, second]}))
+    assert client.interview_replies(transcript, questions) == {0: True, 1: True}
+    for invalid in [first | {"value": False}, second | {"question": 2}, second | {"quote": "invented"}]:
+        fake_response(monkeypatch, generated({"replies": [first, invalid]}))
+        assert client.interview_replies(transcript, questions) == {}
+
+
 @pytest.fixture
 def groundwork():
     schemes = [

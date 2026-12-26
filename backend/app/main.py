@@ -5,7 +5,7 @@ from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.app.config import Settings
 from backend.app.db import DatabaseUnavailable, SchemeDatabase
@@ -43,6 +43,13 @@ class SchemeChecklist(BaseModel):
     apply_url: str | None
     verified_at: date
     documents: list[DocumentItem]
+
+
+class InterviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcript: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)]
+    questions: list[Annotated[str, StringConstraints(min_length=1, max_length=600)]] = Field(min_length=1, max_length=20)
 
 
 class TTSRequest(BaseModel):
@@ -118,6 +125,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/query", response_model=QueryResponse)
     def query(request: QueryRequest) -> QueryResponse:
         return run_query(request, database, GeminiClient.from_settings(settings))
+
+    @app.post("/api/v1/pm-kisan/replies")
+    def interview_replies(request: InterviewRequest) -> dict[int, bool]:
+        return GeminiClient.from_settings(settings).interview_replies(request.transcript, request.questions)
 
     @app.post("/api/v1/stt", response_model=Transcript)
     async def stt(

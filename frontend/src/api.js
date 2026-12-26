@@ -30,6 +30,14 @@ export function askQuestion(query, language, profile, { context, responseLanguag
   })
 }
 
+export function matchInterviewReply(transcript, questions) {
+  return request('/pm-kisan/replies', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript, questions }),
+  })
+}
+
 export function getChecklist(schemeId, language, signal) {
   return request(`/schemes/${encodeURIComponent(schemeId)}/checklist?lang=${encodeURIComponent(language)}`, { signal })
 }
