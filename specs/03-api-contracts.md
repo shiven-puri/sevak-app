@@ -124,9 +124,11 @@ Returns the verified printable document checklist directly from PostgreSQL `sche
 ### `POST /api/v1/query`
 Core hybrid SQL + RAG endpoint. The client sends and receives the merged `farmer_profile`. The optional `context` object carries the previous standalone `question`, previous `answer`, and an optional `follow_up` prompt from the open conversation. Gemini uses that context to resolve references and extracts new facts only from the latest turn. The optional `response_language` overrides automatic language detection for answer text, scheme labels and follow-up prompts.
 
-Successful answers show only cited schemes. The API sends follow-up prompts only for cited, potentially eligible schemes when the user requests a personal eligibility check. Information requests can still show checklists. An answer without supporting evidence returns no scheme cards or follow-ups.
+Generated answers show only cited schemes. An answer without supporting evidence returns no scheme cards or follow-ups. Information requests can still show checklists.
 
-If grounded answer generation or embedding fails after eligibility has been checked, the response retains the scheme results with empty citations and follow-up lists and `answer_error` set to `LLM_UNAVAILABLE` or `RATE_LIMITED`.
+For an explicit PM-KISAN request, a Gemini failure during extraction, embedding or generation can return `used_fallback: true`. The API uses only the active scheme record and deterministic eligibility checks. With no extraction it uses the submitted profile and requested or UI language, leaving `normalized_query_en` empty. The fallback can read the recorded summary, benefit, status or required documents. It returns no passage citations and no `answer_error`. Only a personal eligibility request with a potential match starts follow-ups.
+
+Otherwise `used_fallback` is false. Extraction failures return 503 or 429. After eligibility checks, embedding or generation failures retain scheme results with empty citations and follow-ups and `answer_error` set to `LLM_UNAVAILABLE` or `RATE_LIMITED`.
 
 - **Request body:**
 ```json

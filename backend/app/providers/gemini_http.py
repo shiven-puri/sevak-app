@@ -8,9 +8,10 @@ API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 class GeminiError(RuntimeError):
-    def __init__(self, message: str, *, status_code: int | None = None):
+    def __init__(self, message: str, *, status_code: int | None = None, reason: str = "invalid_response"):
         super().__init__(message)
         self.status_code = status_code
+        self.reason = "http" if status_code is not None else reason
 
 
 def post_json(model: str, operation: str, payload: dict, credential: str, *, purpose: str) -> dict:
@@ -37,7 +38,7 @@ def post_json(model: str, operation: str, payload: dict, credential: str, *, pur
                 ) from None
         except (URLError, TimeoutError):
             if attempt:
-                raise GeminiError(f"Could not reach the Gemini {purpose} API.") from None
+                raise GeminiError(f"Could not reach the Gemini {purpose} API.", reason="connection") from None
         except ValueError:
             raise GeminiError(f"Gemini returned an invalid {purpose} response.") from None
         sleep(1)

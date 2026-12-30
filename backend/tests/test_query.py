@@ -292,3 +292,62 @@ def test_answer_failure_keeps_verified_scheme_results(query_client):
     assert result["answer"] == ""
     assert result["citations"] == []
     assert "Private quota detail" not in response.text
+
+
+@pytest.mark.parametrize(("lang", "question", "pending"), [
+    ("en", "Am I eligible for PM-KISAN? What documents do I need?", "still unconfirmed"),
+    ("hi", "क्या मैं पी एम किसान के लिए पात्र हूँ? कौन से दस्तावेज़ चाहिए?", "तय नहीं"),
+    ("pa", "ਕੀ ਮੈਂ ਪੀ.ਐੱਮ. ਕਿਸਾਨ ਲਈ ਯੋਗ ਹਾਂ? ਕਿਹੜੇ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ?", "ਪੱਕੀ ਨਹੀਂ"),
+])
+@pytest.mark.parametrize(("method", "stage", "status"), [
+    ("extract_facts", "extraction", 503), ("embed_query", "embedding", 429),
+    ("generate_answer", "generation", None),
+])
+def test_pm_kisan_record_fallback(query_client, caplog, lang, question, pending, method, stage, status):
+    client, database, gemini = query_client
+    seed = load_scheme(ROOT / "data/schemes/pm-kisan.yaml")
+    database.eligibility_rows.return_value = [
+        scheme("unrelated"), seed.model_dump(mode="json") | {"passes_sql": True},
+    ]
+    getattr(gemini, method).side_effect = GeminiError("private provider text", status_code=status)
+    request = {"query": question, "ui_language": lang, "response_language": lang, "farmer_profile": {"state": "PB"}}
+    response = client.post(URL, json=request)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["used_fallback"] and not result["answer_error"] and not result["citations"]
+    assert pending in result["answer"] and result["eligible_schemes"] == []
+    assert [m["id"] for m in result["potentially_eligible_schemes"]] == ["pm-kisan"]
+    assert len(result["missing_facts"]) == 3
+    for doc in seed.required_documents:
+        assert result["answer"].count(getattr(doc.label, lang)) == 1
+    assert f"stage={stage}" in caplog.text and question not in caplog.text
+    assert "private provider text" not in caplog.text + response.text
+    if method == "extract_facts":
+        gemini.embed_query.assert_not_called()
+    if method != "generate_answer":
+        gemini.generate_answer.assert_not_called()
+
+    profile = request["farmer_profile"]
+    profile.update({fact["field"]: True for fact in result["missing_facts"]})
+    confirmed = client.post(URL, json=request).json()
+    assert [m["id"] for m in confirmed["eligible_schemes"]] == ["pm-kisan"]
+    assert not confirmed["missing_facts"] and pending not in confirmed["answer"]
+    profile["pm_kisan_no_exclusions"] = False
+    excluded = client.post(URL, json=request).json()
+    assert not excluded["eligible_schemes"] and not excluded["potentially_eligible_schemes"]
+    assert not excluded["missing_facts"] and excluded["ineligible_count"] == 1
+
+
+def test_outage_without_extraction_uses_only_named_active_sql_matches(query_client):
+    client, database, gemini = query_client
+    gemini.extract_facts.side_effect = GeminiError("offline")
+    for question in ("Am I eligible for solar pumps?", "Can I apply for PM Kisan Maandhan?"):
+        assert client.post(URL, json={"query": question}).status_code == 503
+    database.eligibility_rows.assert_not_called()
+    database.eligibility_rows.return_value = [scheme("pm-kisan", passes_sql=False)]
+    result = client.post(URL, json={"query": "PM Kisan benefits?"}).json()
+    assert not result["eligible_schemes"] and not result["missing_facts"]
+    database.eligibility_rows.return_value = [scheme("pm-kisan")]
+    result = client.post(URL, json={"query": "PM Kisan benefits?", "response_language": "hi"}).json()
+    assert result["answer"].endswith(result["eligible_schemes"][0]["benefit_summary"])
+    assert result["response_language"] == "hi" and not result["missing_facts"]

@@ -53,7 +53,7 @@ class GeminiEmbeddings:
         try:
             return post_json(self.model, operation, payload, self.credential, purpose="embedding")
         except GeminiError as error:
-            raise EmbeddingError(str(error), status_code=error.status_code) from None
+            raise EmbeddingError(str(error), status_code=error.status_code, reason=error.reason) from None
 
     def _normalize(self, values: list[float]) -> list[float]:
         if not isinstance(values, list) or len(values) != self.dimensions or any(

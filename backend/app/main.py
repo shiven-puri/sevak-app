@@ -124,7 +124,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/query", response_model=QueryResponse)
     def query(request: QueryRequest) -> QueryResponse:
-        return run_query(request, database, GeminiClient.from_settings(settings))
+        return run_query(request, database, settings)
 
     @app.post("/api/v1/pm-kisan/replies")
     def interview_replies(request: InterviewRequest) -> dict[int, bool]:

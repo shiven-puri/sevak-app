@@ -1,8 +1,10 @@
+import logging
 import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from backend.app.config import Settings
 from backend.app.db import SchemeDatabase
 from backend.app.eligibility import SchemeRules, evaluate_eligibility, merge_profiles
 from backend.app.models import Citation, ConversationContext, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
@@ -25,6 +27,7 @@ class QueryResponse(BaseModel):
     normalized_query_en: str
     farmer_profile: FarmerProfile
     answer: str
+    used_fallback: bool = False
     answer_error: Literal["LLM_UNAVAILABLE", "RATE_LIMITED"] | None = None
     eligible_schemes: list[SchemeMatch]
     potentially_eligible_schemes: list[SchemeMatch]
@@ -162,10 +165,35 @@ def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingF
     return prompts
 
 
-def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiClient) -> QueryResponse:
-    extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
-    profile = merge_profiles(request.farmer_profile, extracted.extracted_facts)
-    lang = request.response_language or extracted.detected_language
+PM_KISAN = re.compile(r"\bp[. ]*m[. -]*kisan\b|पी[. ]*एम[. -]*किसान|ਪੀ[. ]*ਐੱ?ਮ[. -]*ਕਿਸਾਨ", re.I)
+OTHER_SCHEME = re.compile(r"maan?[- ]?dhan|मानधन|ਮਾਨਧਨ|kusum|कुसुम|ਕੁਸੁਮ|solar pump|सोलर पंप|ਸੋਲਰ ਪੰਪ", re.I)
+PERSONAL = re.compile(
+    r"\b(?:am i eligible|do i qualify|can i (?:apply|get|receive)|my eligibility)\b|"
+    r"क्या मैं.*(?:पात्र|योग्य|आवेदन)|ਕੀ ਮੈਂ.*(?:ਯੋਗ|ਅਰਜ਼ੀ)", re.I,
+)
+
+
+def _log_failure(stage: str, error: GeminiError) -> None:
+    # Never log the provider body, query, profile or request URL.
+    logging.getLogger(__name__).warning("Gemini stage=%s reason=%s status=%s", stage, error.reason, error.status_code)
+
+
+def run_query(request: QueryRequest, database: SchemeDatabase, settings: Settings) -> QueryResponse:
+    named = bool(PM_KISAN.search(request.query) and not OTHER_SCHEME.search(request.query))
+    try:
+        gemini = GeminiClient.from_settings(settings)
+        extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
+    except GeminiError as error:
+        _log_failure("extraction", error)
+        if not named:
+            raise
+        # Only reuse submitted facts. Never infer a location or a confirmation.
+        extracted = None
+    profile = request.farmer_profile
+    if extracted:
+        profile = merge_profiles(profile, extracted.extracted_facts)
+    normalized = extracted.normalized_query_en if extracted else ""
+    lang = request.response_language or (extracted.detected_language if extracted else request.ui_language)
     eligible = []
     potential = []
     ineligible_count = 0
@@ -194,17 +222,23 @@ def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiCli
     answer = NO_MATCH[LANGUAGE_INDEX[lang]]
     answer_error = None
     citations = []
-    wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {extracted.normalized_query_en}"))
-    if matches:
+    wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
+    fallback = extracted is None
+    if matches and extracted:
+        stage = "embedding"
         try:
             embedding = gemini.embed_query(extracted.normalized_query_en)
             rows = database.search_chunks([match.id for match in matches], embedding, gemini.embeddings.model)
             chunks = [GroundingChunk(row["id"], row["scheme_id"], row["title"], row["content"]) for row in rows]
             question = extracted.normalized_query_en if request.context is not None else request.query
+            stage = "generation"
             grounded = gemini.generate_answer(question, lang, matches, chunks, include_checklist=wants_documents)
         except GeminiError as error:
-            answer = ""
-            answer_error = "RATE_LIMITED" if error.status_code == 429 else "LLM_UNAVAILABLE"
+            _log_failure(stage, error)
+            fallback = named
+            if not fallback:
+                answer = ""
+                answer_error = "RATE_LIMITED" if error.status_code == 429 else "LLM_UNAVAILABLE"
         else:
             answer = grounded.answer
             by_id = {row["id"]: row for row in rows}
@@ -213,17 +247,25 @@ def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiCli
                 citations.append(Citation(chunk_id=chunk_id, scheme_id=row["scheme_id"], title=row["title"],
                                           section=row["section"], similarity=row["similarity"]))
 
-    # Passing the SQL filters alone does not make a scheme relevant to the question.
-    cited_ids = {citation.scheme_id for citation in citations}
+    # The fallback relies on the active SQL record, never a fabricated passage citation.
+    personal = extracted.wants_eligibility_check if extracted else bool(PERSONAL.search(request.query))
+    supported = {"pm-kisan"} if fallback else {citation.scheme_id for citation in citations}
+    interview = False
     if not answer_error:
-        eligible = [match for match in eligible if match.id in cited_ids]
-        potential = [match for match in potential if match.id in cited_ids]
-    interview = extracted.wants_eligibility_check and bool(citations)
-    if not answer_error:
-        answer = _answer_text(answer, lang, eligible + potential if wants_documents else [], interview)
+        eligible = [match for match in eligible if match.id in supported]
+        potential = [match for match in potential if match.id in supported]
+        selected = eligible + potential
+        interview = personal and bool(selected)
+        if fallback and selected:
+            match = selected[0]
+            if interview:
+                answer = CHECKLIST_STATUS[match.status][LANGUAGE_INDEX[lang]].format(name=match.name)
+            else:
+                answer = "" if wants_documents else f"{match.name}. {match.short_summary} {match.benefit_summary}"
+        answer = _answer_text(answer, lang, selected if wants_documents else [], interview)
 
     return QueryResponse(
-        response_language=lang, normalized_query_en=extracted.normalized_query_en,
+        response_language=lang, normalized_query_en=normalized, used_fallback=fallback,
         farmer_profile=profile, answer=answer, answer_error=answer_error, eligible_schemes=eligible,
         potentially_eligible_schemes=potential, ineligible_count=ineligible_count,
         missing_facts=_follow_ups(potential, lang) if interview else [], citations=citations,

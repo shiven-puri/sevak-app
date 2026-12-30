@@ -138,7 +138,7 @@ class GeminiClient:
     @classmethod
     def from_settings(cls, settings: Settings) -> "GeminiClient":
         if settings.gemini_api_key is None:
-            raise GeminiError("GEMINI_API_KEY is not configured.")
+            raise GeminiError("GEMINI_API_KEY is not configured.", reason="configuration")
         credential = settings.gemini_api_key.get_secret_value()
         return cls(
             model=settings.gemini_model,
@@ -237,7 +237,7 @@ class GeminiClient:
         if not result.citation_ids:
             return fallback
         if not set(result.citation_ids).issubset({chunk.id for chunk in chunks}):
-            raise GeminiError("Gemini cited a passage outside the supplied evidence.")
+            raise GeminiError("Gemini cited a passage outside the supplied evidence.", reason="invalid_citation")
         return result
 
     def _generate(
