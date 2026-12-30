@@ -48,6 +48,37 @@ At least 9 golden prompts (3 `en`, 3 `hi`, 3 `pa`) covering:
 5. Income tax payer asking about PM-KISAN → excludes `pm-kisan` deterministically.
 6. Follow-up turn answering a missing fact chip → transitions scheme from `potentially_eligible` to `eligible` or `ineligible`.
 
+#### PM-KISAN voice-to-checklist results at `3fa6c13`
+
+This run covers one active scheme. The full nine-prompt suite above remains open.
+
+| Test | English | Hindi | Punjabi |
+| --- | --- | --- | --- |
+| Detect spoken question and ask for missing facts | Pass | Pass | Pass |
+| Confirm family land and cutoff ownership, deny all exclusions | Eligible | Eligible | Eligible |
+| Answer yes to family income tax last assessment year | Excluded | Excluded | Excluded |
+| Uncertain ownership date and contradictory tax reply | Both deferred | Both deferred | Both deferred |
+| Cited answer and Sarvam audio after a positive result | Pass | Pass | Pass on retry |
+| Spoken answer covers all four required checklist items | Fail | Fail | Fail |
+| Localized checklist at 360 px and A4 print | 4 items, 1 page | 4 items, 1 page | 4 items, 1 page |
+
+Repeat with an empty profile per language and the corresponding prompt.
+
+- English — I farm in Punjab. Am I eligible for PM Kisan? What documents do I need?
+- Hindi — मैं पंजाब में खेती करता हूँ। क्या मैं पीएम किसान योजना के लिए पात्र हूँ? मुझे कौन से दस्तावेज़ चाहिए?
+- Punjabi — ਮੈਂ ਪੰਜਾਬ ਵਿੱਚ ਖੇਤੀ ਕਰਦਾ ਹਾਂ। ਕੀ ਮੈਂ ਪੀ ਐੱਮ ਕਿਸਾਨ ਯੋਜਨਾ ਲਈ ਯੋਗ ਹਾਂ? ਮੈਨੂੰ ਕਿਹੜੇ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ?
+
+1. Use synthetic Sarvam speech for the question and one yes and no clip per language. Send the question to STT without a language hint. Reuse the two localized reply transcripts in the frontend interview.
+2. Check the initial response is potential with PM-KISAN citations. Submit two yes replies followed by seven no replies for the positive path. For the exclusion path use yes, yes, no, no, yes. Check the live query response against Supabase for each path.
+3. Separately send localized text meaning “I don't remember when we got the land” and “My wife paid and did not pay income tax last assessment year” to the reply endpoint at the relevant questions. Expect no proposed answers.
+4. Synthesize the final positive answer and verify WAV output. Replay captured responses in mobile Chrome with simulated browser speech. Verify automatic follow-ups, submitted facts, all four checklist labels and one-page print output. Physical microphone and speaker quality remain untested.
+
+All three final answers omitted the required eligibility self-declaration. The first Punjabi answer attempt returned `LLM_UNAVAILABLE` despite a correct SQL result. On retry the answer included `pm-kisan::documents::01` in the text sent to speech. English and Hindi also used repetitive wording for eligibility. The exclusion response gave a generic no-match message in each language.
+
+#### Retest after the spoken checklist fix
+
+Replayed the three positive profiles and original question transcripts through the query API. Each answer used the evaluated status and contained all four required labels from the localized checklist exactly once. Each retained source metadata without speaking a chunk ID. Sarvam returned WAV audio for all three languages. English required one retry after `LLM_UNAVAILABLE`. This checks audio generation, not pronunciation on a phone.
+
 ### Layer E — Frontend & Fallback Verification
 - With `SARVAM_API_KEY` empty: `/api/v1/stt` and `/api/v1/tts` return `503` with fallback directive; frontend transparently falls back to browser Web Speech API.
 - `localStorage` retains `farmer_profile` across page reload; **"Reset Profile"** clears it.

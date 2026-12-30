@@ -203,6 +203,8 @@ class GeminiClient:
         response_language: LanguageCode,
         schemes: list[SchemeMatch],
         chunks: list[GroundingChunk],
+        *,
+        include_checklist: bool = False,
     ) -> GroundedAnswer:
         allowed = {scheme.id: scheme for scheme in schemes if scheme.status != "ineligible"}
         if any(chunk.scheme_id not in allowed for chunk in chunks):
@@ -211,8 +213,15 @@ class GeminiClient:
         if not chunks:
             return fallback
 
+        instructions = ANSWER_INSTRUCTIONS
+        if include_checklist:
+            instructions += (
+                "\nThe app will read the verified checklist separately. Do not enumerate documents. "
+                "Answer the other parts of the question. For a checklist alone briefly introduce "
+                "the scheme. Include the relevant document passage ID in citation_ids only."
+            )
         result = self._generate(
-            ANSWER_INSTRUCTIONS,
+            instructions,
             {
                 "query": query,
                 "response_language": response_language,

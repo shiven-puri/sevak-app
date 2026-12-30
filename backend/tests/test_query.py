@@ -215,14 +215,68 @@ def test_unanswered_solar_pump_query_never_starts_pm_kisan_interview(query_clien
     assert result["eligible_schemes"] == []
 
 
-def test_documents_question_keeps_checklist_without_interview(query_client):
+@pytest.mark.parametrize(("language", "question"), [
+    ("en", "What documents do I need for PM-KISAN?"),
+    ("hi", "पीएम किसान के लिए कौन से दस्तावेज़ चाहिए?"),
+    ("pa", "ਪੀਐੱਮ ਕਿਸਾਨ ਲਈ ਕਿਹੜੇ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ?"),
+])
+@pytest.mark.parametrize("owner", [None, True])
+def test_documents_question_keeps_checklist_without_interview(query_client, language, question, owner):
+    client, database, gemini = query_client
+    row = scheme("pm-kisan", requires_land_ownership=True)
+    row["required_documents"].append({
+        "id": "optional", "required": False, "label": {language: "Optional form"},
+    })
+    database.eligibility_rows.return_value = [row, scheme("uncited")]
+    cite_scheme(database, gemini, "pm-kisan")
+    gemini.extract_facts.return_value = extract(owns_land=owner).model_copy(update={"wants_eligibility_check": False})
+    result = client.post(URL, json={"query": question, "response_language": language}).json()
+    group = "eligible_schemes" if owner else "potentially_eligible_schemes"
+    docs = result[group][0]["required_documents"]
+    assert len([doc for doc in docs if doc["required"]]) == 4
+    for doc in docs:
+        assert result["answer"].count(doc["label"]) == int(doc["required"])
+    assert gemini.generate_answer.call_args.kwargs["include_checklist"]
+    assert result["missing_facts"] == []
+
+
+@pytest.mark.parametrize(("language", "confirmed", "pending"), [
+    ("en", "you qualify", "still unconfirmed"),
+    ("hi", "पात्र हैं", "तय नहीं"),
+    ("pa", "ਯੋਗ ਹੋ", "ਪੱਕੀ ਨਹੀਂ"),
+])
+@pytest.mark.parametrize("owner", [None, True])
+def test_combined_checklist_uses_evaluated_status(query_client, language, confirmed, pending, owner):
     client, database, gemini = query_client
     database.eligibility_rows.return_value = [scheme("pm-kisan", requires_land_ownership=True)]
     cite_scheme(database, gemini, "pm-kisan")
-    gemini.extract_facts.return_value = extract().model_copy(update={"wants_eligibility_check": False})
-    result = client.post(URL, json={"query": "What documents do I need for PM-KISAN?"}).json()
-    assert result["potentially_eligible_schemes"][0]["required_documents"]
-    assert result["missing_facts"] == []
+    gemini.extract_facts.return_value = extract(owns_land=owner).model_copy(update={
+        "normalized_query_en": "Am I eligible for PM-KISAN and which documents do I need?",
+    })
+    gemini.generate_answer.return_value.answer = "Wrong status (pm-kisan::eligibility::01)"
+    result = client.post(URL, json={"query": "And what do I need?", "response_language": language}).json()
+    assert (confirmed if owner else pending) in result["answer"]
+    assert "Wrong status" not in result["answer"] and "::" not in result["answer"]
+    assert bool(result["missing_facts"]) == (owner is None)
+    group = "eligible_schemes" if owner else "potentially_eligible_schemes"
+    for doc in result[group][0]["required_documents"]:
+        assert result["answer"].count(doc["label"]) == 1
+
+
+@pytest.mark.parametrize(("language", "text"), [
+    ("en", "You may receive ₹6,000 [1]."),
+    ("hi", "आपको ₹6,000 मिल सकते हैं [pm-kisan::eligibility::01]।"),
+    ("pa", "ਤੁਹਾਨੂੰ ₹6,000 ਮਿਲ ਸਕਦੇ ਹਨ (pm-kisan::documents::01)।"),
+])
+def test_clean_answer_preserves_amount_and_source_metadata(query_client, language, text):
+    client, database, gemini = query_client
+    database.eligibility_rows.return_value = [scheme("pm-kisan")]
+    cite_scheme(database, gemini, "pm-kisan")
+    gemini.generate_answer.return_value.answer = text
+    result = client.post(URL, json={"query": "PM-KISAN benefits", "response_language": language}).json()
+    assert result["answer"] == text.rsplit(" ", 1)[0] + text[-1]
+    assert result["citations"][0]["chunk_id"] == "pm-kisan::eligibility::01"
+    assert not gemini.generate_answer.call_args.kwargs["include_checklist"]
 
 
 def test_answer_failure_keeps_verified_scheme_results(query_client):

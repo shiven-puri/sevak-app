@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -5,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from backend.app.db import SchemeDatabase
 from backend.app.eligibility import SchemeRules, evaluate_eligibility, merge_profiles
 from backend.app.models import Citation, ConversationContext, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
-from backend.app.providers.gemini import GeminiClient, GroundingChunk
+from backend.app.providers.gemini import GeminiClient, GroundingChunk, NO_EVIDENCE
 from backend.app.providers.gemini_http import GeminiError
 
 
@@ -33,6 +34,55 @@ class QueryResponse(BaseModel):
 
 
 LANGUAGE_INDEX = {"en": 0, "hi": 1, "pa": 2}
+DOCUMENT_REQUEST = re.compile(
+    r"\b(?:documents?|documentation|papers?|paperwork|checklist)\b|दस्तावेज|कागज|कागज़|चेकलिस्ट|"
+    r"ਦਸਤਾਵੇਜ਼?|ਕਾਗਜ਼?|ਚੈੱਕਲਿਸਟ", re.I,
+)
+CHECKLIST_INTRO = (
+    "You need the following documents for {name}.",
+    "{name} के लिए ये दस्तावेज़ चाहिए।",
+    "{name} ਲਈ ਇਹ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ।",
+)
+CHECKLIST_STATUS = {
+    "eligible": (
+        "Based on your answers, you qualify for {name}.",
+        "आपके जवाबों के अनुसार आप {name} के लिए पात्र हैं।",
+        "ਤੁਹਾਡੇ ਜਵਾਬਾਂ ਮੁਤਾਬਕ ਤੁਸੀਂ {name} ਲਈ ਯੋਗ ਹੋ।",
+    ),
+    "potentially_eligible": (
+        "Your eligibility for {name} is still unconfirmed.",
+        "{name} के लिए आपकी पात्रता अभी तय नहीं हुई है।",
+        "{name} ਲਈ ਤੁਹਾਡੀ ਯੋਗਤਾ ਅਜੇ ਪੱਕੀ ਨਹੀਂ ਹੈ।",
+    ),
+}
+REQUIRED_INTRO = ("Required documents.", "ज़रूरी दस्तावेज़।", "ਲੋੜੀਂਦੇ ਕਾਗਜ਼।")
+CHUNK_ID = r"[a-z0-9-]+::[a-z0-9_-]+::[0-9]+"
+INLINE_SOURCE = re.compile(
+    rf"[ \t]*(?:[\[(]\s*(?:source:\s*)?{CHUNK_ID}(?:\s*[,;]\s*{CHUNK_ID})*\s*[\])]|"
+    rf"\[\d+(?:\s*,\s*\d+)*\]|{CHUNK_ID})", re.I,
+)
+
+
+def _answer_text(answer: str, lang: LanguageCode, checklists: list[SchemeMatch], interview: bool) -> str:
+    # Both speech providers read this text. Source metadata stays separate.
+    clean = INLINE_SOURCE.sub("", answer).strip()
+    index = LANGUAGE_INDEX[lang]
+    parts = []
+    for match in checklists:
+        labels = [doc.label for doc in match.required_documents if doc.required]
+        if labels:
+            if interview:
+                parts.append(CHECKLIST_STATUS[match.status][index].format(name=match.name))
+                parts.append(REQUIRED_INTRO[index])
+            else:
+                parts.append(CHECKLIST_INTRO[index].format(name=match.name))
+            parts.append(", ".join(labels) + ("." if lang == "en" else "।"))
+    # For personal checklist requests only the evaluated status may describe eligibility.
+    if not (interview and parts) and any(char.isalnum() for char in clean):
+        parts.insert(0, clean)
+    return " ".join(parts) or NO_EVIDENCE[lang]
+
+
 NO_MATCH = (
     "I found no matching active schemes based on the information provided.",
     "दी गई जानकारी के आधार पर कोई सक्रिय योजना नहीं मिली।",
@@ -144,13 +194,14 @@ def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiCli
     answer = NO_MATCH[LANGUAGE_INDEX[lang]]
     answer_error = None
     citations = []
+    wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {extracted.normalized_query_en}"))
     if matches:
         try:
             embedding = gemini.embed_query(extracted.normalized_query_en)
             rows = database.search_chunks([match.id for match in matches], embedding, gemini.embeddings.model)
             chunks = [GroundingChunk(row["id"], row["scheme_id"], row["title"], row["content"]) for row in rows]
             question = extracted.normalized_query_en if request.context is not None else request.query
-            grounded = gemini.generate_answer(question, lang, matches, chunks)
+            grounded = gemini.generate_answer(question, lang, matches, chunks, include_checklist=wants_documents)
         except GeminiError as error:
             answer = ""
             answer_error = "RATE_LIMITED" if error.status_code == 429 else "LLM_UNAVAILABLE"
@@ -168,6 +219,8 @@ def run_query(request: QueryRequest, database: SchemeDatabase, gemini: GeminiCli
         eligible = [match for match in eligible if match.id in cited_ids]
         potential = [match for match in potential if match.id in cited_ids]
     interview = extracted.wants_eligibility_check and bool(citations)
+    if not answer_error:
+        answer = _answer_text(answer, lang, eligible + potential if wants_documents else [], interview)
 
     return QueryResponse(
         response_language=lang, normalized_query_en=extracted.normalized_query_en,

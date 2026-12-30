@@ -22,8 +22,8 @@
   - Commit: *(no new commit, just `git push -u origin main`)*
 - [x] **0.3 Add GitHub Actions CI skeleton**
   - Scope: `.github/workflows/ci.yml` with two jobs:
-    - `backend-tests` (runs `pytest` on Python 3.11+ whenever `backend/`, `scripts/`, or `data/` changes)
-    - `frontend-build` (runs `npm ci && npm run build` whenever `frontend/` exists/changes)
+    - `backend-tests` runs pytest on Python 3.11 on every push and on pull requests targeting main.
+    - `frontend-build` runs `npm ci`, `npm test` and `npm run build` on Node.js 24 for the same events.
   - Verify: Workflow file is valid YAML and appears green on GitHub Actions tab after push.
   - Commit: `ci: add GitHub Actions workflow for backend tests and frontend build`
 
@@ -37,7 +37,8 @@
 - [x] **1.2a Add official source summaries for the five starter schemes**
   - Scope: `data/docs/*.md` summaries with official links, programme scope and application caveats.
   - Verify: All five files use the ingestion section headings and cite official sources.
-- [ ] **1.2b Create verified starter eligibility data (5 YAML files)**
+- [x] **1.2b Create verified starter eligibility data (5 YAML files)**
+  - All five files have localized names and source metadata. Only PM-KISAN is active.
   - Scope: `data/schemes/*.yaml` for:
     1. `pm-kisan`
     2. `punjab-crm`
@@ -54,11 +55,13 @@
 ---
 
 ## Phase 2 — Database & Offline Ingestion
-- [ ] **2.1 Create Supabase SQL migration**
+- [x] **2.1 Create Supabase SQL migration**
+  - Read-only checks confirmed both hosted tables and the HNSW cosine index.
   - Scope: `sql/001_init.sql` matching [02-database-schema.md](02-database-schema.md) (`vector` extension, `schemes`, `scheme_chunks`, HNSW cosine index).
   - Verify: Run SQL in Supabase SQL Editor with zero errors; confirm tables and HNSW index exist.
   - Commit: `feat(db): add postgres and pgvector schema migration`
 - [ ] **2.2 Build idempotent ingestion CLI (`scripts/ingest.py`)**
+  - Hosted verification is partial. PM-KISAN has five chunks and inactive PEDA has four. Three starter rows are still pending.
   - Scope: Validate YAML with Pydantic, chunk `.md`/`.pdf` docs (300–600 tokens, deterministic chunk IDs), batch embed via Gemini (`EMBEDDING_DIM=768`), `UPSERT` into Supabase with content-hash skip logic, plus `--dry-run`, `--scheme`, `--force`.
   - Verify:
     - `pytest backend/tests/test_ingestion.py` passes (dry-run & invalid YAML checks).
@@ -111,6 +114,7 @@
 
 ## Phase 5 — End-to-End Verification & Free Deployment
 - [ ] **5.1 Run golden cross-lingual Q&A smoke suite**
+  - [PM-KISAN spoken checklist retest](07-test-plan.md#retest-after-the-spoken-checklist-fix) passed in three languages. Intermittent language service errors and cross-scheme coverage remain open.
   - Scope: Execute the 9 golden prompts from [07-test-plan.md](07-test-plan.md) (3 `en`, 3 `hi`, 3 `pa`) and record pass/fail notes.
   - Verify: Zero hallucinated eligibility decisions; all Gurmukhi/Devanagari outputs readable and grounded.
   - Commit: `test: add golden cross-lingual smoke test results`
