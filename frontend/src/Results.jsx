@@ -110,6 +110,19 @@ export function Results({ result, text, audio, busy, fact, prompting, onReplay, 
         {audio.audioError === 'audioUnavailable' && (
           <p role="alert" className="mt-2 text-[#8b2b23]">{text.errors.audioUnavailable}</p>
         )}
+        {result.closed_scheme && (
+          <div lang={result.response_language} className="mt-3 border-t border-[#d8dfd1] pt-3">
+            <h3 className="font-semibold">{result.closed_scheme.name}</h3>
+            <div className="flex flex-wrap items-center gap-4">
+              <a className="underline" href={result.closed_scheme.source_url} target="_blank" rel="noreferrer">
+                {text.sources}
+              </a>
+              <button type="button" className={action} disabled={busy} onClick={() => onChecklist(result.closed_scheme)}>
+                {text.checklist.open}
+              </button>
+            </div>
+          </div>
+        )}
         {result.citations?.length > 0 && (
           <details className="mt-3 border-t border-[#d8dfd1]">
             <summary className="min-h-12 cursor-pointer py-3 font-semibold text-[#165637]">

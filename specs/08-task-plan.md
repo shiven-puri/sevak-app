@@ -38,7 +38,7 @@
   - Scope: `data/docs/*.md` summaries with official links, programme scope and application caveats.
   - Verify: All five files use the ingestion section headings and cite official sources.
 - [x] **1.2b Create verified starter eligibility data (5 YAML files)**
-  - All five files have localized names and source metadata. Only PM-KISAN is active.
+  - All five files have localized names and source metadata. PM-KISAN is active for eligibility. Punjab CRM 2026–27 is visible for information only. PEDA remains inactive.
   - Scope: `data/schemes/*.yaml` for:
     1. `pm-kisan`
     2. `punjab-crm`
@@ -61,7 +61,7 @@
   - Verify: Run SQL in Supabase SQL Editor with zero errors; confirm tables and HNSW index exist.
   - Commit: `feat(db): add postgres and pgvector schema migration`
 - [ ] **2.2 Build idempotent ingestion CLI (`scripts/ingest.py`)**
-  - Hosted verification is partial. PM-KISAN has five chunks and inactive PEDA has four. Three starter rows are still pending.
+  - Hosted verification is partial. PM-KISAN and Punjab CRM each have five chunks and inactive PEDA has four. Two starter rows are still pending.
   - Scope: Validate YAML with Pydantic, chunk `.md`/`.pdf` docs (300–600 tokens, deterministic chunk IDs), batch embed via Gemini (`EMBEDDING_DIM=768`), `UPSERT` into Supabase with content-hash skip logic, plus `--dry-run`, `--scheme`, `--force`.
   - Verify:
     - `pytest backend/tests/test_ingestion.py` passes (dry-run & invalid YAML checks).
@@ -114,6 +114,7 @@
 
 ## Phase 5 — End-to-End Verification & Free Deployment
 - [ ] **5.1 Run golden cross-lingual Q&A smoke suite**
+  - The three paddy straw examples returned the CRM closure notice and localized audio. The repeat import skipped all five chunks. Recheck a new official round and model equipment and applicant rules before enabling applications.
   - [PM-KISAN spoken checklist retest](07-test-plan.md#retest-after-the-spoken-checklist-fix) passed in three languages. Intermittent language service errors and cross-scheme coverage remain open.
   - Scope: Execute the 9 golden prompts from [07-test-plan.md](07-test-plan.md) (3 `en`, 3 `hi`, 3 `pa`) and record pass/fail notes.
   - Verify: Zero hallucinated eligibility decisions; all Gurmukhi/Devanagari outputs readable and grounded.

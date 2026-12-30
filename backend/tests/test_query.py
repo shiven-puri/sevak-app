@@ -113,6 +113,45 @@ def test_query_skips_embeddings_and_generation_when_no_scheme_matches(query_clie
     gemini.generate_answer.assert_not_called()
 
 
+@pytest.mark.parametrize(("lang", "question", "closed", "documents"), [
+    ("en", "Can I get help paying for a machine to manage paddy straw?", "closed", "documents"),
+    ("hi", "क्या पराली मशीन के लिए सब्सिडी मिल सकती है?", "बंद", "दस्तावेज़"),
+    ("pa", "ਕੀ ਪਰਾਲੀ ਸੰਭਾਲਣ ਵਾਲੀ ਮਸ਼ੀਨ ਲਈ ਸਬਸਿਡੀ ਮਿਲ ਸਕਦੀ ਹੈ?", "ਬੰਦ", "ਕਾਗਜ਼"),
+])
+def test_closed_crm_is_information_only(query_client, lang, question, closed, documents):
+    client, database, gemini = query_client
+    seed = load_scheme(ROOT / "data/schemes/punjab-crm.yaml")
+    database.eligibility_rows.return_value = [
+        scheme("pm-kisan"), seed.model_dump(mode="json") | {"passes_sql": False},
+    ]
+    gemini.extract_facts.return_value = extract(state="PB", applicant_type="individual", crops=["paddy"])
+    request = {"query": question, "response_language": lang}
+    result = client.post(URL, json=request).json()
+    assert result["closed_scheme"]["id"] == "punjab-crm"
+    assert closed in result["answer"] and "50%" in result["answer"] and "31" in result["answer"]
+    assert not result["eligible_schemes"] and not result["potentially_eligible_schemes"]
+    assert not result["missing_facts"] and not result["citations"]
+    gemini.extract_facts.side_effect = GeminiError("offline")
+    result = client.post(URL, json=request | {"query": question + " " + documents}).json()
+    assert result["used_fallback"] and closed in result["answer"]
+    for doc in seed.required_documents:
+        assert getattr(doc.label, lang) in result["answer"]
+    database.search_chunks.assert_not_called()
+    gemini.embed_query.assert_not_called()
+
+
+def test_closed_crm_cannot_enter_pm_kisan_retrieval(query_client):
+    client, database, gemini = query_client
+    crm = load_scheme(ROOT / "data/schemes/punjab-crm.yaml")
+    database.eligibility_rows.return_value = [
+        crm.model_dump(mode="json") | {"passes_sql": True}, scheme("pm-kisan"),
+    ]
+    cite_scheme(database, gemini, "pm-kisan")
+    result = client.post(URL, json={"query": "Am I eligible for PM-KISAN?"}).json()
+    assert result["closed_scheme"] is None and result["ineligible_count"] == 0
+    assert database.search_chunks.call_args.args[0] == ["pm-kisan"]
+
+
 def test_pm_kisan_requires_explicit_family_confirmations(query_client):
     client, database, gemini = query_client
     cite_scheme(database, gemini, "pm-kisan")

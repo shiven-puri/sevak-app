@@ -22,12 +22,19 @@ class QueryRequest(BaseModel):
     context: ConversationContext | None = None
 
 
+class ClosedScheme(BaseModel):
+    id: str
+    name: str
+    source_url: str
+
+
 class QueryResponse(BaseModel):
     response_language: LanguageCode
     normalized_query_en: str
     farmer_profile: FarmerProfile
     answer: str
     used_fallback: bool = False
+    closed_scheme: ClosedScheme | None = None
     answer_error: Literal["LLM_UNAVAILABLE", "RATE_LIMITED"] | None = None
     eligible_schemes: list[SchemeMatch]
     potentially_eligible_schemes: list[SchemeMatch]
@@ -166,6 +173,15 @@ def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingF
 
 
 PM_KISAN = re.compile(r"\bp[. ]*m[. -]*kisan\b|पी[. ]*एम[. -]*किसान|ਪੀ[. ]*ਐੱ?ਮ[. -]*ਕਿਸਾਨ", re.I)
+CRM = re.compile(
+    r"\bcrm\b|crop residue|paddy straw|stubble|happy seeder|super seeder|पराली|फसल अवशेष|सी आर एम|"
+    r"ਪਰਾਲੀ|ਫ਼?ਸਲ ਦੀ ਰਹਿੰਦ|ਸੀ ਆਰ ਐਮ", re.I,
+)
+CRM_DOCUMENTS = (
+    "For individual registration, not bill uploads, the portal listed",
+    "व्यक्तिगत पंजीकरण के लिए ये कागज़ थे, बिल अपलोड करने के लिए नहीं।",
+    "ਇਹ ਕਾਗਜ਼ ਵਿਅਕਤੀਗਤ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਲਈ ਸਨ, ਬਿੱਲ ਅਪਲੋਡ ਕਰਨ ਲਈ ਨਹੀਂ।",
+)
 OTHER_SCHEME = re.compile(r"maan?[- ]?dhan|मानधन|ਮਾਨਧਨ|kusum|कुसुम|ਕੁਸੁਮ|solar pump|सोलर पंप|ਸੋਲਰ ਪੰਪ", re.I)
 PERSONAL = re.compile(
     r"\b(?:am i eligible|do i qualify|can i (?:apply|get|receive)|my eligibility)\b|"
@@ -180,12 +196,13 @@ def _log_failure(stage: str, error: GeminiError) -> None:
 
 def run_query(request: QueryRequest, database: SchemeDatabase, settings: Settings) -> QueryResponse:
     named = bool(PM_KISAN.search(request.query) and not OTHER_SCHEME.search(request.query))
+    crm = bool(CRM.search(request.query) and not named)
     try:
         gemini = GeminiClient.from_settings(settings)
         extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
     except GeminiError as error:
         _log_failure("extraction", error)
-        if not named:
+        if not (named or crm):
             raise
         # Only reuse submitted facts. Never infer a location or a confirmation.
         extracted = None
@@ -197,8 +214,26 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     eligible = []
     potential = []
     ineligible_count = 0
+    wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
 
     for row in database.eligibility_rows(profile):
+        # Published notices remain readable, but are never personal recommendations.
+        if row["extra_rules"].get("applications_open") is False:
+            if row["is_active"] and row["id"] == "punjab-crm" and (crm or (not named and CRM.search(normalized))):
+                answer = row["short_summary"][lang]
+                if wants_documents:
+                    labels = [doc.label for doc in localized_documents(row["required_documents"], lang)]
+                    answer += f" {CRM_DOCUMENTS[LANGUAGE_INDEX[lang]]} " + ", ".join(labels)
+                else:
+                    answer += " " + row["benefit_summary"][lang]
+                return QueryResponse(
+                    response_language=lang, normalized_query_en=normalized, farmer_profile=profile,
+                    answer=answer, used_fallback=extracted is None,
+                    closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=row["source_url"]),
+                    eligible_schemes=[], potentially_eligible_schemes=[], ineligible_count=0,
+                    missing_facts=[], citations=[],
+                )
+            continue
         if not row["passes_sql"]:
             ineligible_count += 1
             continue
@@ -222,7 +257,6 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     answer = NO_MATCH[LANGUAGE_INDEX[lang]]
     answer_error = None
     citations = []
-    wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
     fallback = extracted is None
     if matches and extracted:
         stage = "embedding"

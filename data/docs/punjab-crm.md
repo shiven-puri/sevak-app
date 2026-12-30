@@ -2,11 +2,11 @@
 
 ## Overview
 
-Crop Residue Management supports machinery for managing crop residue, including paddy straw. The 2026 guidelines distinguish purchases for individual ownership, Custom Hiring Centre projects and straw supply chain projects. [2026 operational guidelines, sections 5.1–5.3](https://agrimachinerypb.com/filies/CRM_Guidelines_2026-27.pdf#page=6)
+Punjab CRM 2026–27 is closed to new applications. This guide covers individual farmers buying machines for paddy straw and other crop residue. Custom Hiring Centres and straw supply chains have separate rules. [2026 operational guidelines, sections 5.1–5.3](https://agrimachinerypb.com/filies/CRM_Guidelines_2026-27.pdf#page=6)
 
 ## Eligibility
 
-Punjab's portal lists separate applicant categories for individual farmers, registered farmer groups, cooperatives, panchayats and Farmer Producer Organisations. The applicable criteria depend on the applicant category, component and equipment. [Punjab Agriculture Mechanization portal](https://agrimachinerypb.com/Home/Notices)
+The remaining intake for individual Scheduled Caste farmers closed at 5 pm on 15 December 2026. This was a limited reopening. Punjab selects beneficiaries subject to verification and available funds. The individual purchase rules do not establish eligibility for groups. [Punjab circular to district officers](https://agrimachinerypb.com/filies/ALLCAO_2026.pdf) and [applicant instructions](https://agrimachinerypb.com/Home/Notices)
 
 ## Benefits
 
@@ -14,8 +14,8 @@ Section 5.1 of the 2026 guidelines specifies assistance of 50% of machinery cost
 
 ## Documents
 
-Punjab's portal lists Aadhaar, a cancelled cheque, an applicant photo and a category certificate where applicable for individual farmers. Group applicants should consult the separate document list for their category. [Punjab applicant instructions](https://agrimachinerypb.com/Home/Notices)
+For individual registration the portal lists Aadhaar, a cancelled cheque for the applicant's own account, a photograph and an SC certificate where applicable. This is not the bill upload checklist. [Punjab applicant instructions](https://agrimachinerypb.com/Home/Notices)
 
 ## How to Apply
 
-Check Punjab's Agriculture Mechanization portal for the relevant application notice, approved machinery and category instructions. [Punjab Agriculture Mechanization portal](https://agrimachinerypb.com/Home/Notices)
+New applications are closed. The verification and sanction deadline was 5 pm on 24 December 2026. The 5 pm deadline on 31 December 2026 concerns purchase bill uploads for existing cases. Check [Punjab notices](https://agrimachinerypb.com/Home/Notices) for any future round. [Official closure notice](https://agrimachinerypb.com/filies/new_guideline2026.pdf)

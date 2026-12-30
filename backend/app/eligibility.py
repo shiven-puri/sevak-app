@@ -16,6 +16,7 @@ FactValue = TypeVar("FactValue")
 class ExtraRules(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    applications_open: StrictBool | None = None
     applicant_types: list[ApplicantType] | None = Field(default=None, min_length=1)
     has_existing_electric_pump: StrictBool | None = None
     wants_crop_diversification: StrictBool | None = None
@@ -60,8 +61,8 @@ class EligibilityResult:
 
 
 def evaluate_eligibility(profile: FarmerProfile, rules: SchemeRules) -> EligibilityResult | None:
-    """Classify an active scheme. An inactive scheme has no result, as in the SQL filter."""
-    if not rules.is_active:
+    """Skip inactive schemes and closed rounds, as in the SQL filter."""
+    if not rules.is_active or rules.extra_rules.applications_open is False:
         return None
 
     result = EligibilityResult(status="eligible")

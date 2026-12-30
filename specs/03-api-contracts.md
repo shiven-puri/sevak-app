@@ -126,6 +126,8 @@ Core hybrid SQL + RAG endpoint. The client sends and receives the merged `farmer
 
 Generated answers show only cited schemes. An answer without supporting evidence returns no scheme cards or follow-ups. Information requests can still show checklists.
 
+For Punjab CRM 2026–27, `is_active` makes the notice visible and `extra_rules.applications_open: false` excludes it from eligibility and vector search. A CRM question returns the localized notice from the scheme record and `closed_scheme` with `id`, `name` and `source_url`. Eligible and potential lists, citations and follow-ups are empty. The checklist is for individual registration only. Other responses default to `closed_scheme: null`.
+
 For an explicit PM-KISAN request, a Gemini failure during extraction, embedding or generation can return `used_fallback: true`. The API uses only the active scheme record and deterministic eligibility checks. With no extraction it uses the submitted profile and requested or UI language, leaving `normalized_query_en` empty. The fallback can read the recorded summary, benefit, status or required documents. It returns no passage citations and no `answer_error`. Only a personal eligibility request with a potential match starts follow-ups.
 
 Otherwise `used_fallback` is false. Extraction failures return 503 or 429. After eligibility checks, embedding or generation failures retain scheme results with empty citations and follow-ups and `answer_error` set to `LLM_UNAVAILABLE` or `RATE_LIMITED`.

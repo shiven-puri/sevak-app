@@ -75,6 +75,7 @@ class SchemeDatabase:
             WITH candidates AS (
                 SELECT id FROM public.schemes
                 WHERE is_active
+                  AND (extra_rules->>'applications_open')::boolean IS NOT FALSE
                   AND (eligible_states IS NULL OR %(state)s::text IS NULL
                        OR %(state)s::text = ANY(eligible_states))
                   AND (min_land_acres IS NULL OR %(land_acres)s::numeric IS NULL
@@ -112,6 +113,7 @@ class SchemeDatabase:
             FROM public.scheme_chunks AS chunks
             JOIN public.schemes AS schemes ON schemes.id = chunks.scheme_id
             WHERE schemes.is_active AND chunks.scheme_id = ANY(%(scheme_ids)s::text[])
+              AND (schemes.extra_rules->>'applications_open')::boolean IS NOT FALSE
               AND chunks.metadata ->> 'embedding_model' = %(model)s::text
             ORDER BY chunks.embedding <=> %(vector)s::vector(768)
             LIMIT 6

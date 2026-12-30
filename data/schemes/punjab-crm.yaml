@@ -1,24 +1,37 @@
 id: punjab-crm
-# Enable after modelling the machinery component and applicant categories, including
-# registered farmer groups. The documents and limits vary by category and component.
-is_active: false
+# Visible for information only. Recheck applicant and equipment rules before reopening.
+is_active: true
 name:
-  en: "Punjab Crop Residue Management Subsidy"
-  hi: "पंजाब फसल अवशेष प्रबंधन सब्सिडी"
-  pa: "ਪੰਜਾਬ ਫ਼ਸਲ ਦੀ ਰਹਿੰਦ-ਖੂੰਹਦ ਪ੍ਰਬੰਧਨ ਸਬਸਿਡੀ"
+  en: "Punjab CRM 2026–27 — Individual farmers (applications closed)"
+  hi: "पंजाब पराली प्रबंधन 2026–27 — व्यक्तिगत किसान (आवेदन बंद)"
+  pa: "ਪੰਜਾਬ ਪਰਾਲੀ ਪ੍ਰਬੰਧਨ 2026–27 — ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ (ਅਰਜ਼ੀਆਂ ਬੰਦ)"
 short_summary:
-  en: "Assistance for machinery that manages crop residue, including paddy straw."
-  hi: "धान की पराली समेत फसल अवशेष के प्रबंधन की मशीनों के लिए सहायता।"
-  pa: "ਝੋਨੇ ਦੀ ਪਰਾਲੀ ਸਮੇਤ ਫ਼ਸਲ ਦੀ ਰਹਿੰਦ-ਖੂੰਹਦ ਸੰਭਾਲਣ ਵਾਲੀਆਂ ਮਸ਼ੀਨਾਂ ਲਈ ਸਹਾਇਤਾ।"
+  en: "Punjab’s 2026–27 crop residue machinery round is closed to new applications. The deadline to upload purchase bills for existing cases was set for 5 pm on 31 December 2026."
+  hi: "पंजाब में पराली प्रबंधन मशीनों के लिए 2026–27 के नए आवेदन बंद हैं। पहले से दर्ज मामलों में खरीद बिल अपलोड करने की समय सीमा 31 दिसंबर 2026 शाम 5 बजे तय की गई थी।"
+  pa: "ਪੰਜਾਬ ਵਿੱਚ ਪਰਾਲੀ ਸੰਭਾਲਣ ਵਾਲੀਆਂ ਮਸ਼ੀਨਾਂ ਲਈ 2026–27 ਦੀਆਂ ਨਵੀਆਂ ਅਰਜ਼ੀਆਂ ਬੰਦ ਹਨ। ਪਹਿਲਾਂ ਦਰਜ ਮਾਮਲਿਆਂ ਲਈ ਖਰੀਦ ਬਿੱਲ ਅਪਲੋਡ ਕਰਨ ਦੀ ਸਮਾਂ ਸੀਮਾ 31 ਦਸੰਬਰ 2026 ਸ਼ਾਮ 5 ਵਜੇ ਤੈਅ ਕੀਤੀ ਗਈ ਸੀ।"
 benefit_summary:
-  en: "Individual buyers may receive 50% of the machinery cost, subject to the limit for each machine. Custom Hiring Centres have separate terms."
-  hi: "व्यक्तिगत खरीदारों को मशीन की तय सीमा के अधीन लागत की 50% सहायता मिल सकती है। कस्टम हायरिंग केंद्रों की शर्तें अलग हैं।"
-  pa: "ਵਿਅਕਤੀਗਤ ਖਰੀਦਦਾਰਾਂ ਨੂੰ ਮਸ਼ੀਨ ਲਈ ਤੈਅ ਹੱਦ ਅਧੀਨ ਕੀਮਤ ਦੀ 50% ਸਹਾਇਤਾ ਮਿਲ ਸਕਦੀ ਹੈ। ਕਸਟਮ ਹਾਇਰਿੰਗ ਕੇਂਦਰਾਂ ਦੀਆਂ ਸ਼ਰਤਾਂ ਵੱਖਰੀਆਂ ਹਨ।"
+  en: "For individual farmers, the scheme covered 50% of the cost of listed machinery up to the limit for each machine. Group projects have separate rules."
+  hi: "व्यक्तिगत किसानों के लिए सूचीबद्ध मशीन की लागत का 50% तक अनुदान था, मशीन की तय सीमा के अधीन। समूहों के नियम अलग हैं।"
+  pa: "ਵਿਅਕਤੀਗਤ ਕਿਸਾਨਾਂ ਲਈ ਸੂਚੀ ਵਿੱਚ ਦਰਜ ਮਸ਼ੀਨ ਦੀ ਕੀਮਤ ਦਾ 50% ਤੱਕ ਅਨੁਦਾਨ ਸੀ, ਮਸ਼ੀਨ ਦੀ ਤੈਅ ਹੱਦ ਅਨੁਸਾਰ। ਸਮੂਹਾਂ ਦੇ ਨਿਯਮ ਵੱਖਰੇ ਹਨ।"
 apply_url: "https://agrimachinerypb.com/Home/Notices"
 department: "Punjab Department of Agriculture & Farmers Welfare"
 eligible_states: [PB]
-extra_rules: {}
-required_documents: []
-source_name: "Crop Residue Management Operational Guidelines 2026, sections 5.1 and 5.2"
-source_url: "https://agrimachinerypb.com/filies/CRM_Guidelines_2026-27.pdf"
-verified_at: "2026-12-25"
+extra_rules:
+  applications_open: false
+  applicant_types: [individual]
+required_documents:
+  - id: aadhaar
+    required: true
+    label: {en: "Aadhaar card", hi: "आधार कार्ड", pa: "ਆਧਾਰ ਕਾਰਡ"}
+  - id: cheque
+    required: true
+    label: {en: "Cancelled cheque for the farmer’s own account", hi: "किसान के अपने खाते का रद्द चेक", pa: "ਕਿਸਾਨ ਦੇ ਆਪਣੇ ਖਾਤੇ ਦਾ ਰੱਦ ਕੀਤਾ ਚੈੱਕ"}
+  - id: photo
+    required: true
+    label: {en: "Applicant photograph", hi: "आवेदक की तस्वीर", pa: "ਬਿਨੈਕਾਰ ਦੀ ਤਸਵੀਰ"}
+  - id: sc-certificate
+    required: false
+    label: {en: "Scheduled Caste certificate if applicable", hi: "लागू होने पर अनुसूचित जाति प्रमाणपत्र", pa: "ਜੇ ਲਾਗੂ ਹੋਵੇ ਤਾਂ ਅਨੁਸੂਚਿਤ ਜਾਤੀ ਦਾ ਸਰਟੀਫਿਕੇਟ"}
+source_name: "Punjab Agriculture Department CRM 2026–27 closure and bill upload notice"
+source_url: "https://agrimachinerypb.com/filies/new_guideline2026.pdf"
+verified_at: "2026-12-30"
