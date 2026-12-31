@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.config import Settings
+from backend.app.crm import LIMITS, machine_check
 from backend.app.db import SchemeDatabase
 from backend.app.ingestion import load_scheme
 from backend.app.models import FarmerProfile
@@ -164,7 +165,8 @@ def test_crm_follow_up_keeps_topic_and_checks_only_known_rules(query_client, lan
     row["crm_scope"] = "basic_match"
     result = client.post(URL, json=request).json()
     assert matched in result["answer"] and closed in result["answer"]
-    assert not result["missing_facts"] and not result["eligible_schemes"]
+    assert [fact["field"] for fact in result["missing_facts"]] == ["crm_machine"]
+    assert not result["eligible_schemes"]
     assert not result["potentially_eligible_schemes"] and result["closed_scheme"]["id"] == "punjab-crm"
     database.search_chunks.assert_not_called()
     gemini.generate_answer.assert_not_called()
@@ -183,7 +185,61 @@ def test_crm_uses_sql_scope_even_if_extractor_misses_intent(query_client, scope,
         "context": {"question": "Punjab CRM", "answer": "Applications are closed."},
     }).json()
     assert phrase in result["answer"] and "closed" in result["answer"]
-    assert not result["missing_facts"] and not result["eligible_schemes"]
+    assert bool(result["missing_facts"]) == (scope == "basic_match")
+    assert not result["eligible_schemes"]
+
+
+@pytest.mark.parametrize(("lang", "name", "closed"), [
+    ("en", "Happy Seeder", "closed"), ("hi", "हैप्पी सीडर", "बंद"), ("pa", "ਹੈਪੀ ਸੀਡਰ", "ਬੰਦ"),
+])
+def test_crm_machine_selection_needs_exact_variant_and_sql_match(query_client, lang, name, closed):
+    client, database, gemini = query_client
+    row = load_scheme(ROOT / "data/schemes/punjab-crm.yaml").model_dump(mode="json")
+    row.update(passes_sql=False, crm_scope="basic_match", crm_limit=None)
+    database.eligibility_rows.return_value = [row]
+    request = {"query": name, "response_language": lang, "crm_machine": "happy",
+               "context": {"scheme_id": "punjab-crm", "question": "Punjab CRM", "answer": "Closed."},
+               "farmer_profile": {"state": "PB", "applicant_type": "individual"}}
+    result = client.post(URL, json=request).json()
+    fact, = result["missing_facts"]
+    assert fact["field"] == "crm_variant" and name in fact["prompt"]
+    assert [opt["value"] for opt in fact["options"]] == ["happy:9", "happy:10", "happy:11", "happy:12", "other"]
+    for choice in ("happy:9", "happy:13", "tractor", "other"):
+        result = client.post(URL, json=request | {"crm_machine": choice}).json()
+        assert closed in result["answer"] and "₹" not in result["answer"]
+        assert not result["eligible_schemes"] and not result["missing_facts"]
+    row["crm_limit"] = 81400
+    result = client.post(URL, json=request | {"crm_machine": "happy:9"}).json()
+    assert database.eligibility_rows.call_args.kwargs["crm_machine"] == "happy:9"
+    assert all(part in result["answer"] for part in (name, "₹81,400", closed))
+    assert not result["eligible_schemes"] and not result["potentially_eligible_schemes"]
+    assert "crm_machine" not in result["farmer_profile"]
+    assert result["closed_scheme"]["source_url"].endswith("CRM_Guidelines_2026-27.pdf#page=25")
+    gemini.extract_facts.assert_not_called()
+    database.search_chunks.assert_not_called()
+
+
+def test_crm_individual_annexure_limits_and_localized_choices():
+    # Annexure I in printed order, pp. 23–24. Do not use hiring-centre rates.
+    assert list(LIMITS.values()) == [
+        59700, 81400, 84150, 86350, 90200, 110000, 72500, 85800, 90200, 95700, 147100, 27500,
+        70500, 91500, 125400, 24800, 28200, 30800, 33000, 120000, 150000, 44000,
+        220000, 239500, 990000, 660000, 165000, 82500, 90000, 192500, 260000, 305000, 262000,
+    ]
+    for index in range(3):
+        _, questions = machine_check(None, None, index)
+        seen = set()
+        for option in questions[0].options:
+            if option.value == "other":
+                continue
+            _, variants = machine_check(option.value, LIMITS.get(option.value), index)
+            for item in variants[0].options if variants else [option]:
+                if item.value == "other":
+                    continue
+                answer, pending = machine_check(item.value, LIMITS[item.value], index)
+                assert item.label in answer and "₹" in answer and not pending
+                seen.add(item.value)
+        assert seen == set(LIMITS)
 
 
 @pytest.mark.parametrize("query", ["I am eligible for this scheme?", "Am I eligible for this scheme?",

@@ -6,8 +6,10 @@ from typing import Any
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
+from backend.app.crm import LIMITS
 from backend.app.models import FarmerProfile, LanguageCode
 
 
@@ -65,8 +67,9 @@ class SchemeDatabase:
         """, (lang, scheme_id))
         return rows[0] if rows else None
 
-    def eligibility_rows(self, profile: FarmerProfile) -> list[dict]:
+    def eligibility_rows(self, profile: FarmerProfile, *, crm_machine: str | None = None) -> list[dict]:
         facts = profile.model_dump()
+        facts.update(machine=crm_machine, limits=Jsonb(LIMITS if crm_machine else {}))
         if profile.land_acres is not None:
             facts["land_acres"] = Decimal(str(profile.land_acres))
         # Return the SQL decision alongside each active row so failures are counted
@@ -108,7 +111,14 @@ class SchemeDatabase:
                          WHEN %(state)s::text = ANY(eligible_states)
                            AND (extra_rules->'applicant_types') ? %(applicant_type)s::text THEN 'basic_match'
                        END
-                     END AS crm_scope
+                     END AS crm_scope,
+                     (SELECT cap::int FROM jsonb_each_text(%(limits)s::jsonb) AS catalogue(code, cap)
+                      WHERE schemes.id = 'punjab-crm' AND code = %(machine)s::text
+                        AND extra_rules->>'applications_open' = 'false'
+                        AND %(state)s::text = ANY(eligible_states)
+                        AND %(applicant_type)s::text = 'individual'
+                        AND (extra_rules->'applicant_types') ? %(applicant_type)s::text
+                     ) AS crm_limit
             FROM public.schemes AS schemes LEFT JOIN candidates USING (id)
             WHERE schemes.is_active
             ORDER BY schemes.id

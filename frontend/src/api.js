@@ -20,12 +20,13 @@ export async function speechProvider(signal) {
   return body.stt_provider
 }
 
-export function askQuestion(query, language, profile, { context, responseLanguage } = {}) {
+export function askQuestion(query, language, profile, { context, responseLanguage, crmMachine } = {}) {
   return request('/query', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       query, ui_language: language, farmer_profile: profile ?? {}, context, response_language: responseLanguage,
+      crm_machine: crmMachine,
     }),
   })
 }

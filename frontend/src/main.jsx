@@ -52,7 +52,7 @@ function App() {
     const hint = first && result.request.voice && !progress.review && next.type === 'boolean' ? messages.voiceIntro : ''
     const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
     const choices = next.type === 'boolean' ? messages.sayYesNo : labels
-    const allowDetails = next.field.startsWith('pm_kisan_') && !retryPrompt
+    const allowDetails = next.field === 'crm_machine' || (next.field.startsWith('pm_kisan_') && !retryPrompt)
     return {
       answer: [retry || hint, next.prompt, allowDetails ? '' : choices].filter(Boolean).join(' '),
       response_language: result.response_language,
@@ -224,6 +224,15 @@ function App() {
     voice.clearError()
     setQueryError(null)
     setPromptMode(null)
+    if (fact.field === 'crm_machine' || fact.field === 'crm_variant') {
+      // Equipment belongs to this conversation, never to a saved farmer profile.
+      return sendQuestion({
+        query: fact.options.find(option => option.value === value).label, crmMachine: value,
+        context: { scheme_id: 'punjab-crm', question: 'Punjab CRM', answer: result.answer, follow_up: fact.prompt },
+        language: answerLanguage, responseLanguage: answerLanguage, profile: result.farmer_profile,
+        continueInterview: true, replyField: fact.field, voice: spoken, clearInput: true,
+      })
+    }
     if (fact.type === 'text' && !spoken) {
       return submitQuestion(value, { fact, inputLanguage: answerLanguage, responseLanguage: answerLanguage })
     }

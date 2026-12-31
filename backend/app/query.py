@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.app.config import Settings
+from backend.app.crm import GUIDELINES, machine_check
 from backend.app.db import SchemeDatabase
 from backend.app.eligibility import SchemeRules, evaluate_eligibility, merge_profiles
 from backend.app.models import Citation, ConversationContext, DocumentItem, FarmerField, FarmerProfile, LanguageCode, MissingFact, SchemeMatch
@@ -20,6 +21,7 @@ class QueryRequest(BaseModel):
     response_language: LanguageCode | None = None
     farmer_profile: FarmerProfile = Field(default_factory=FarmerProfile)
     context: ConversationContext | None = None
+    crm_machine: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ClosedScheme(BaseModel):
@@ -187,17 +189,15 @@ CRM_ELIGIBILITY = re.compile(
 )
 CRM_CHECK = {
     "pending": (
-        "I can check two basic conditions for the closed Punjab CRM round: where you farm and who would apply.",
-        "पंजाब सीआरएम के बंद दौर की दो बातें जाँच सकते हैं। आपका खेत कहाँ है और आवेदन कौन करता।",
-        "ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ ਦੇ ਬੰਦ ਹੋਏ ਗੇੜ ਦੀਆਂ ਦੋ ਗੱਲਾਂ ਜਾਂਚ ਸਕਦੇ ਹਾਂ। ਖੇਤ ਕਿੱਥੇ ਹੈ ਤੇ ਅਰਜ਼ੀ ਕੌਣ ਦਿੰਦਾ।",
+        "For the closed Punjab CRM round, I can check your farm location, applicant type and machine.",
+        "पंजाब सीआरएम के बंद दौर के लिए खेत की जगह, आवेदक का प्रकार और मशीन जाँच सकते हैं।",
+        "ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ ਦੇ ਬੰਦ ਹੋਏ ਗੇੜ ਲਈ ਖੇਤ ਦੀ ਥਾਂ, ਬਿਨੈਕਾਰ ਦੀ ਕਿਸਮ ਤੇ ਮਸ਼ੀਨ ਜਾਂਚ ਸਕਦੇ ਹਾਂ।",
     ),
     "basic_match": (
         "As an individual farmer in Punjab, you meet the two basic conditions I can check. "
-        "I cannot confirm full eligibility. The machine must also be on the approved list, and the department selects applicants.",
-        "पंजाब के व्यक्तिगत किसान के तौर पर आप दोनों बुनियादी शर्तें पूरी करते हैं। पूरी पात्रता की पुष्टि नहीं कर सकता। "
-        "मशीन भी मंज़ूर सूची में होनी चाहिए और चयन विभाग करता है।",
-        "ਪੰਜਾਬ ਦੇ ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ ਵਜੋਂ ਤੁਸੀਂ ਦੋਵੇਂ ਮੁੱਢਲੀਆਂ ਸ਼ਰਤਾਂ ਪੂਰੀਆਂ ਕਰਦੇ ਹੋ। ਪੂਰੀ ਯੋਗਤਾ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ। "
-        "ਮਸ਼ੀਨ ਵੀ ਮਨਜ਼ੂਰ ਸੂਚੀ ਵਿੱਚ ਹੋਣੀ ਚਾਹੀਦੀ ਹੈ ਤੇ ਚੋਣ ਵਿਭਾਗ ਕਰਦਾ ਹੈ।",
+        "I cannot confirm full eligibility. Let’s check your machine.",
+        "पंजाब के व्यक्तिगत किसान के तौर पर आप दोनों बुनियादी शर्तें पूरी करते हैं। अब मशीन जाँचते हैं।",
+        "ਪੰਜਾਬ ਦੇ ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ ਵਜੋਂ ਤੁਸੀਂ ਦੋਵੇਂ ਮੁੱਢਲੀਆਂ ਸ਼ਰਤਾਂ ਪੂਰੀਆਂ ਕਰਦੇ ਹੋ। ਹੁਣ ਮਸ਼ੀਨ ਜਾਂਚੀਏ।",
     ),
     "outside_state": (
         "Your farm is outside Punjab, so it does not meet this Punjab round’s location requirement.",
@@ -245,9 +245,15 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     crm = not other_topic and (
         bool(CRM.search(request.query)) or (previous_crm and checking)
     )
+    machine = request.crm_machine if previous_crm and not other_topic else None
+    if machine:
+        crm = checking = True
     try:
-        gemini = GeminiClient.from_settings(settings)
-        extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
+        # A selected machine is an interview choice, not a new fact for Gemini to infer.
+        extracted = None
+        if not machine:
+            gemini = GeminiClient.from_settings(settings)
+            extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
     except GeminiError as error:
         _log_failure("extraction", error)
         if not (named or crm):
@@ -271,7 +277,7 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     ineligible_count = 0
     wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
 
-    for row in database.eligibility_rows(profile):
+    for row in database.eligibility_rows(profile, crm_machine=machine):
         # Never substitute a different scheme if the requested CRM record is unavailable.
         if crm and row["id"] != "punjab-crm":
             continue
@@ -283,11 +289,16 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
                 missing = []
                 answer = row["short_summary"][lang]
                 scope = row.get("crm_scope")
+                source = row["source_url"]
                 if checking and scope:
                     index = LANGUAGE_INDEX[lang]
                     if scope in ("state", "applicant_type"):
                         missing = _field_prompts({scope: [row["id"]]}, lang)
                         answer = CRM_CHECK["pending"][index]
+                    elif scope == "basic_match":
+                        source = GUIDELINES
+                        detail, missing = machine_check(machine, row.get("crm_limit"), index)
+                        answer = (detail or CRM_CHECK[scope][index]) + " " + CRM_CHECK["closed"][index]
                     else:
                         answer = CRM_CHECK[scope][index] + " " + CRM_CHECK["closed"][index]
                 if wants_documents:
@@ -297,8 +308,8 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
                     answer += " " + row["benefit_summary"][lang]
                 return QueryResponse(
                     response_language=lang, normalized_query_en=topic, farmer_profile=profile,
-                    answer=answer, used_fallback=extracted is None,
-                    closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=row["source_url"]),
+                    answer=answer, used_fallback=extracted is None and machine is None,
+                    closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=source),
                     eligible_schemes=[], potentially_eligible_schemes=[], ineligible_count=0,
                     missing_facts=missing, citations=[],
                 )

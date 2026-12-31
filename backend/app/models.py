@@ -59,7 +59,7 @@ class MissingFactOption(BaseModel):
 
 
 class MissingFact(BaseModel):
-    field: FarmerField
+    field: FarmerField | Literal["crm_machine", "crm_variant"]
     type: Literal["boolean", "number", "select", "text"]
     options: list[MissingFactOption] = Field(default_factory=list)
     prompt: str

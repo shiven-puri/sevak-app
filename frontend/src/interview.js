@@ -192,6 +192,11 @@ export function currentQuestion(result, progress) {
   const fact = result?.missing_facts?.find((item) => !Object.hasOwn(progress.answers, item.field))
   if (!fact) return null
   const prompts = promptsByField[fact.field]
+  if (fact.field === 'crm_machine' || fact.field === 'crm_variant') return { ...fact, explanation: [
+    'Check the name and size on the machine plate or price quote. If you are unsure, say other. ' + fact.prompt,
+    'मशीन की प्लेट या कीमत के कागज़ पर नाम और आकार देखें। पता न हो तो दूसरी कहें। ' + fact.prompt,
+    'ਮਸ਼ੀਨ ਦੀ ਪਲੇਟ ਜਾਂ ਕੀਮਤ ਦੇ ਕਾਗਜ਼ ਉੱਤੇ ਨਾਂ ਤੇ ਆਕਾਰ ਵੇਖੋ। ਪਤਾ ਨਾ ਹੋਵੇ ਤਾਂ ਹੋਰ ਕਹੋ। ' + fact.prompt,
+  ][languageIndex[result.response_language]] }
   if (fact.field === 'applicant_type') return { ...fact, explanation: [
     'Who would apply for the machine? For yourself, say individual farmer. For a group, say the type of organisation.',
     'मशीन के लिए आवेदन कौन करेगा? अपने लिए हो तो व्यक्तिगत किसान कहें। समूह के लिए हो तो संस्था का प्रकार बताएं।',

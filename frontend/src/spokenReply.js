@@ -22,6 +22,42 @@ export function isStopReply(transcript) {
   return ['stop', 'cancel', 'stop listening', 'रुकें', 'रुको', 'बंद करो', 'बस', 'ਬੱਸ', 'ਰੁਕੋ', 'ਬੰਦ ਕਰੋ'].includes(normalized(transcript))
 }
 
+function machineChoice(fact, reply) {
+  if (['other', 'i don t know', 'दूसरी', 'पता नहीं', 'ਹੋਰ', 'ਪਤਾ ਨਹੀਂ'].includes(reply)) return 'other'
+  if (fact.field === 'crm_machine') {
+    const names = {
+      happy: ['happy seeder', 'हैप्पी सीडर', 'ਹੈਪੀ ਸੀਡਰ'],
+      super: ['super seeder', 'सुपर सीडर', 'ਸੁਪਰ ਸੀਡਰ'],
+      multi: ['multi crop super seeder', 'multicrop super seeder'],
+      smart: ['smart seeder'], surface: ['surface seeder'], baler: ['baler'],
+      sms: ['super sms', 'super s m s'], slasher: ['rotary slasher', 'shrub master'],
+      mounted: ['mounted mulcher', 'mounted straw chopper'], trailed: ['trailed straw chopper', 'chopper spreader'],
+      drill: ['zero till seed cum fertilizer drill', 'spatial zero till drill'],
+      reaper: ['crop reaper', 'reaper'], rake: ['straw rake'], loader: ['tractor mounted loader'],
+      tedder: ['tractor drawn tedder'], plough: ['hydraulic reversible mb plough'],
+      other: ['tractor', 'combine harvester', 'ट्रैक्टर', 'ਟਰੈਕਟਰ'],
+    }
+    return fact.options.find(({ value }) => names[value]?.includes(reply))?.value
+  }
+  // Numeric shortcuts only for a single measurement, never for bale ranges or reaper types.
+  const unit = fact.options[0].value.split(':')[0]
+  const units = {
+    happy: / (tines?|दाँते|दांते|ਫਾਲੇ)$/, drill: / (tines?|दाँते|दांते|ਫਾਲੇ)$/,
+    mounted: / (feet|ft|foot|फुट|ਫੁੱਟ)$/, plough: / (bottoms?|बॉटम|ਬੌਟਮ)$/,
+  }
+  if (!Object.hasOwn(units, unit)) return undefined
+  const number = reply.replace(units[unit], '').replace(/[०-९੦-੯]/g, digit => String(digit.charCodeAt(0) - (digit < '੦' ? 0x966 : 0xa66)))
+  const words = [
+    'two दो ਦੋ', 'three तीन ਤਿੰਨ', 'four चार ਚਾਰ', 'five पाँच पांच ਪੰਜ', 'six छह ਛੇ', 'seven सात ਸੱਤ',
+    'eight आठ ਅੱਠ', 'nine नौ ਨੌਂ', 'ten दस ਦਸ', 'eleven ग्यारह ਗਿਆਰਾਂ', 'twelve बारह ਬਾਰਾਂ',
+    'thirteen तेरह ਤੇਰਾਂ', 'fourteen चौदह ਚੌਦਾਂ', 'fifteen पंद्रह ਪੰਦਰਾਂ',
+  ]
+  const index = words.findIndex(group => group.split(' ').includes(number))
+  if (index < 0 && !/^\d+$/.test(number)) return undefined
+  const key = unit + ':' + (index < 0 ? number : index + 2)
+  return fact.options.some(option => option.value === key) ? key : 'other'
+}
+
 export function spokenChoice(fact, transcript) {
   const reply = normalized(transcript)
   if (fact.field === 'state' && ['punjab', 'पंजाब', 'ਪੰਜਾਬ'].includes(reply)) return 'PB'
@@ -31,6 +67,7 @@ export function spokenChoice(fact, transcript) {
   }
   const choice = fact.options.find(({ label }) => normalized(label) === reply)
   if (choice) return choice.value
+  if (fact.field === 'crm_machine' || fact.field === 'crm_variant') return machineChoice(fact, reply)
   if (fact.type !== 'boolean') return undefined
   // A personal denial cannot rule out other family members.
   if (fact.field.startsWith('pm_kisan_') && reply === 'no i do not') return undefined

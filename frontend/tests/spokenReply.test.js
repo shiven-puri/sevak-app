@@ -13,6 +13,21 @@ const history = { field: 'pm_kisan_land_history', type: 'boolean' }
 const exclusions = { field: 'pm_kisan_no_exclusions', type: 'boolean' }
 const start = { answers: {}, step: 0 }
 
+test('CRM keeps single and multi-crop seeders distinct and never guesses a size', () => {
+  const choices = (field, values) => ({ field, type: 'select', options: values.map(value => ({ value, label: value })) })
+  const machine = choices('crm_machine', ['happy', 'super', 'multi', 'other'])
+  assert.equal(spokenChoice(machine, 'ਸੁਪਰ ਸੀਡਰ'), 'super')
+  assert.equal(spokenChoice(machine, 'multi-crop super seeder'), 'multi')
+  assert.equal(spokenChoice(machine, 'tractor'), 'other')
+  assert.equal(spokenChoice(machine, 'Happy Seeder or Super Seeder'), undefined)
+  const size = choices('crm_variant', ['happy:9', 'happy:10', 'happy:11', 'happy:12', 'other'])
+  for (const answer of ['10', 'ten tines', 'दस', '१०', 'ਦਸ', '੧੦']) assert.equal(spokenChoice(size, answer), 'happy:10')
+  assert.equal(spokenChoice(size, '13'), 'other')
+  assert.equal(spokenChoice(size, '10 feet'), undefined)
+  assert.equal(spokenChoice(size, '9 or 10'), undefined)
+  assert.equal(spokenChoice(choices('crm_variant', ['baler:medium', 'baler:rect']), '20'), undefined)
+})
+
 test('CRM accepts explicit applicant types and asks again for an ambiguous reply', () => {
   const fact = { field: 'applicant_type', type: 'select', options: [] }
   for (const reply of ['For myself', 'अपने लिए', 'ਆਪਣੇ ਲਈ']) assert.equal(spokenChoice(fact, reply), 'individual')
