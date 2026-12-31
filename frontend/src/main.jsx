@@ -49,7 +49,7 @@ function App() {
       }
     }
     const first = !progress.step && !Object.keys(progress.answers).length
-    const hint = first && result.request.voice && !progress.review ? messages.voiceIntro : ''
+    const hint = first && result.request.voice && !progress.review && next.type === 'boolean' ? messages.voiceIntro : ''
     const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
     const choices = next.type === 'boolean' ? messages.sayYesNo : labels
     const allowDetails = next.field.startsWith('pm_kisan_') && !retryPrompt
@@ -131,6 +131,7 @@ function App() {
       question: (result.normalized_query_en || result.request.query).slice(0, 3000),
       answer: result.answer.slice(0, 3000),
       follow_up: fact?.prompt,
+      scheme_id: result.closed_scheme?.id,
     } : undefined
     return sendQuestion({
       query: value.trim(), language: inputLanguage, profile: { ...profile, ...progress.answers },
@@ -337,6 +338,13 @@ function App() {
             if (fact?.explanation && asksForExplanation(question)) {
               setQuestion('')
               return explainQuestion(false)
+            }
+            if (fact && result.closed_scheme?.id === 'punjab-crm') {
+              const choice = spokenChoice(fact, question)
+              if (choice !== undefined) {
+                setQuestion('')
+                return answerFollowUp(fact, choice)
+              }
             }
             void submitQuestion(question)
           }}>

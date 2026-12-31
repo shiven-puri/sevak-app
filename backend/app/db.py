@@ -97,7 +97,18 @@ class SchemeDatabase:
                   AND (extra_rules->>'pm_kisan_no_exclusions' IS NULL OR %(pm_kisan_no_exclusions)s::boolean IS NULL
                        OR (extra_rules->>'pm_kisan_no_exclusions')::boolean = %(pm_kisan_no_exclusions)s::boolean)
             )
-            SELECT schemes.*, candidates.id IS NOT NULL AS passes_sql
+              SELECT schemes.*, candidates.id IS NOT NULL AS passes_sql,
+                     -- A closed round can explain its scope without passing the application filter.
+                     CASE WHEN schemes.id = 'punjab-crm' THEN
+                       CASE
+                         WHEN NOT (%(state)s::text = ANY(eligible_states)) THEN 'outside_state'
+                         WHEN NOT ((extra_rules->'applicant_types') ? %(applicant_type)s::text) THEN 'group'
+                         WHEN %(state)s::text IS NULL THEN 'state'
+                         WHEN %(applicant_type)s::text IS NULL THEN 'applicant_type'
+                         WHEN %(state)s::text = ANY(eligible_states)
+                           AND (extra_rules->'applicant_types') ? %(applicant_type)s::text THEN 'basic_match'
+                       END
+                     END AS crm_scope
             FROM public.schemes AS schemes LEFT JOIN candidates USING (id)
             WHERE schemes.is_active
             ORDER BY schemes.id

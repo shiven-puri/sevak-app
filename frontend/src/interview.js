@@ -192,6 +192,11 @@ export function currentQuestion(result, progress) {
   const fact = result?.missing_facts?.find((item) => !Object.hasOwn(progress.answers, item.field))
   if (!fact) return null
   const prompts = promptsByField[fact.field]
+  if (fact.field === 'applicant_type') return { ...fact, explanation: [
+    'Who would apply for the machine? For yourself, say individual farmer. For a group, say the type of organisation.',
+    'मशीन के लिए आवेदन कौन करेगा? अपने लिए हो तो व्यक्तिगत किसान कहें। समूह के लिए हो तो संस्था का प्रकार बताएं।',
+    'ਮਸ਼ੀਨ ਲਈ ਅਰਜ਼ੀ ਕੌਣ ਦੇਵੇਗਾ? ਆਪਣੇ ਲਈ ਹੋਵੇ ਤਾਂ ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ ਕਹੋ। ਸਮੂਹ ਲਈ ਹੋਵੇ ਤਾਂ ਸੰਸਥਾ ਦੀ ਕਿਸਮ ਦੱਸੋ।',
+  ][languageIndex[result.response_language]] }
   if (fact.field === 'state') return { ...fact, explanation: [
     'Tell me the name of the state where your farm is, for example Punjab. You can just say the state name.',
     'जिस राज्य में आपका खेत है उसका नाम बताइए, जैसे पंजाब। सिर्फ़ राज्य का नाम बोलें।',

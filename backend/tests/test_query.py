@@ -140,6 +140,72 @@ def test_closed_crm_is_information_only(query_client, lang, question, closed, do
     gemini.embed_query.assert_not_called()
 
 
+@pytest.mark.parametrize(("lang", "question", "matched", "closed"), [
+    ("en", "It's okay, I just want to know if I would be eligible for it", "two basic conditions", "closed"),
+    ("hi", "क्या मैं इसके लिए पात्र हूँ?", "दोनों बुनियादी", "बंद"),
+    ("pa", "ਕੀ ਮੈਂ ਇਸ ਲਈ ਯੋਗ ਹਾਂ?", "ਦੋਵੇਂ ਮੁੱਢਲੀਆਂ", "ਬੰਦ"),
+])
+def test_crm_follow_up_keeps_topic_and_checks_only_known_rules(query_client, lang, question, matched, closed):
+    client, database, gemini = query_client
+    row = load_scheme(ROOT / "data/schemes/punjab-crm.yaml").model_dump(mode="json")
+    row.update(passes_sql=False, crm_scope="state")
+    database.eligibility_rows.return_value = [scheme("pm-kisan"), row]
+    gemini.extract_facts.side_effect = GeminiError("offline")
+    first = client.post(URL, json={"query": "Tell me about PM CRM", "ui_language": lang}).json()
+    assert closed in first["answer"] and not first["missing_facts"]
+    request = {"query": question, "ui_language": lang,
+               "context": {"question": first["normalized_query_en"], "answer": first["answer"]}}
+    for field, value in [("state", "PB"), ("applicant_type", "individual")]:
+        row["crm_scope"] = field
+        result = client.post(URL, json=request).json()
+        assert [fact["field"] for fact in result["missing_facts"]] == [field]
+        assert result["missing_facts"][0]["scheme_ids"] == ["punjab-crm"]
+        request.setdefault("farmer_profile", {})[field] = value
+    row["crm_scope"] = "basic_match"
+    result = client.post(URL, json=request).json()
+    assert matched in result["answer"] and closed in result["answer"]
+    assert not result["missing_facts"] and not result["eligible_schemes"]
+    assert not result["potentially_eligible_schemes"] and result["closed_scheme"]["id"] == "punjab-crm"
+    database.search_chunks.assert_not_called()
+    gemini.generate_answer.assert_not_called()
+
+
+@pytest.mark.parametrize(("scope", "phrase"), [
+    ("outside_state", "outside Punjab"), ("group", "separate rules"), ("basic_match", "cannot confirm full eligibility"),
+])
+def test_crm_uses_sql_scope_even_if_extractor_misses_intent(query_client, scope, phrase):
+    client, database, gemini = query_client
+    row = load_scheme(ROOT / "data/schemes/punjab-crm.yaml").model_dump(mode="json")
+    database.eligibility_rows.return_value = [row | {"passes_sql": False, "crm_scope": scope}]
+    gemini.extract_facts.return_value = extract().model_copy(update={"wants_eligibility_check": False})
+    result = client.post(URL, json={
+        "query": "Would I qualify?", "response_language": "en",
+        "context": {"question": "Punjab CRM", "answer": "Applications are closed."},
+    }).json()
+    assert phrase in result["answer"] and "closed" in result["answer"]
+    assert not result["missing_facts"] and not result["eligible_schemes"]
+
+
+@pytest.mark.parametrize("query", ["I am eligible for this scheme?", "Am I eligible for this scheme?",
+                                   "Eligibility for this scheme?", "Can I apply for it?"])
+def test_crm_context_beats_wrong_pm_kisan_rewrite(query_client, query):
+    client, database, gemini = query_client
+    gemini.extract_facts.return_value = extract().model_copy(update={"normalized_query_en": "Am I eligible for PM-KISAN?"})
+    crm = load_scheme(ROOT / "data/schemes/punjab-crm.yaml").model_dump(mode="json")
+    database.eligibility_rows.return_value = [
+        scheme("pm-kisan"), crm | {"passes_sql": False, "crm_scope": "state"},
+    ]
+    request = {"query": query, "response_language": "en",
+               "context": {"scheme_id": "punjab-crm", "question": "Machinery support", "answer": "Applications closed."}}
+    result = client.post(URL, json=request).json()
+    assert result["closed_scheme"]["id"] == "punjab-crm"
+    assert result["missing_facts"][0]["scheme_ids"] == ["punjab-crm"]
+    database.eligibility_rows.return_value = [scheme("pm-kisan")]
+    result = client.post(URL, json=request).json()
+    assert not result["missing_facts"] and not result["eligible_schemes"]
+    database.search_chunks.assert_not_called()
+
+
 def test_closed_crm_cannot_enter_pm_kisan_retrieval(query_client):
     client, database, gemini = query_client
     crm = load_scheme(ROOT / "data/schemes/punjab-crm.yaml")
@@ -147,7 +213,8 @@ def test_closed_crm_cannot_enter_pm_kisan_retrieval(query_client):
         crm.model_dump(mode="json") | {"passes_sql": True}, scheme("pm-kisan"),
     ]
     cite_scheme(database, gemini, "pm-kisan")
-    result = client.post(URL, json={"query": "Am I eligible for PM-KISAN?"}).json()
+    result = client.post(URL, json={"query": "Am I eligible for PM-KISAN?",
+                                    "context": {"scheme_id": "punjab-crm", "question": "Punjab CRM", "answer": "Closed."}}).json()
     assert result["closed_scheme"] is None and result["ineligible_count"] == 0
     assert database.search_chunks.call_args.args[0] == ["pm-kisan"]
 
@@ -239,7 +306,7 @@ def test_context_and_explicit_language_are_used_for_grounded_follow_up(query_cli
     assert result["answer"] == "सत्यापित जवाब"
     assert result["farmer_profile"]["state"] == "PB"
     assert result["farmer_profile"]["land_acres"] == 3
-    assert gemini.extract_facts.call_args.args[2].model_dump() == context
+    assert gemini.extract_facts.call_args.args[2].model_dump(exclude_none=True) == context
     assert gemini.generate_answer.call_args.args[:2] == (facts.normalized_query_en, "hi")
 
 

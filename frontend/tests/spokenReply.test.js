@@ -13,6 +13,14 @@ const history = { field: 'pm_kisan_land_history', type: 'boolean' }
 const exclusions = { field: 'pm_kisan_no_exclusions', type: 'boolean' }
 const start = { answers: {}, step: 0 }
 
+test('CRM accepts explicit applicant types and asks again for an ambiguous reply', () => {
+  const fact = { field: 'applicant_type', type: 'select', options: [] }
+  for (const reply of ['For myself', 'अपने लिए', 'ਆਪਣੇ ਲਈ']) assert.equal(spokenChoice(fact, reply), 'individual')
+  assert.equal(spokenChoice(fact, 'F P O'), 'fpo')
+  assert.equal(spokenChoice(fact, 'yes'), undefined)
+  assert.equal(spokenChoice(fact, 'myself or a group'), undefined)
+})
+
 test('natural replies need confirmation and skip only answered questions along the chosen path', () => {
   for (const language of ['en', 'hi', 'pa']) {
     const result = { response_language: language, missing_facts: [

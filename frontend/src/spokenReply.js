@@ -25,6 +25,10 @@ export function isStopReply(transcript) {
 export function spokenChoice(fact, transcript) {
   const reply = normalized(transcript)
   if (fact.field === 'state' && ['punjab', 'पंजाब', 'ਪੰਜਾਬ'].includes(reply)) return 'PB'
+  if (fact.field === 'applicant_type') {
+    if (['individual', 'myself', 'for myself', 'i am an individual farmer', 'अपने लिए', 'खुद के लिए', 'ਆਪਣੇ ਲਈ', 'ਖੁਦ ਲਈ'].includes(reply)) return 'individual'
+    if (['fpo', 'f p o', 'एफपीओ', 'ਐਫਪੀਓ'].includes(reply)) return 'fpo'
+  }
   const choice = fact.options.find(({ label }) => normalized(label) === reply)
   if (choice) return choice.value
   if (fact.type !== 'boolean') return undefined

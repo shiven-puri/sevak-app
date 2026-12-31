@@ -28,6 +28,7 @@ class ConversationContext(BaseModel):
     question: str = Field(min_length=1, max_length=3000)
     answer: str = Field(max_length=3000)
     follow_up: str | None = Field(default=None, max_length=1500)
+    scheme_id: str | None = Field(default=None, max_length=100)
 
 
 class ExtractedFarmerFacts(BaseModel):

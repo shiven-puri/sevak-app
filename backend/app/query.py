@@ -142,12 +142,16 @@ def localized_documents(items: list[dict], lang: LanguageCode) -> list[DocumentI
 
 
 def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingFact]:
-    index = LANGUAGE_INDEX[lang]
     by_field: dict[FarmerField, list[str]] = {}
     for match in matches:
         for field in match.missing_fields:
             by_field.setdefault(field, []).append(match.id)
 
+    return _field_prompts(by_field, lang)
+
+
+def _field_prompts(by_field: dict[FarmerField, list[str]], lang: LanguageCode) -> list[MissingFact]:
+    index = LANGUAGE_INDEX[lang]
     prompts = []
     for field, scheme_ids in by_field.items():
         kind: Literal["boolean", "number", "select", "text"]
@@ -174,9 +178,43 @@ def _follow_ups(matches: list[SchemeMatch], lang: LanguageCode) -> list[MissingF
 
 PM_KISAN = re.compile(r"\bp[. ]*m[. -]*kisan\b|पी[. ]*एम[. -]*किसान|ਪੀ[. ]*ਐੱ?ਮ[. -]*ਕਿਸਾਨ", re.I)
 CRM = re.compile(
-    r"\bcrm\b|crop residue|paddy straw|stubble|happy seeder|super seeder|पराली|फसल अवशेष|सी आर एम|"
-    r"ਪਰਾਲੀ|ਫ਼?ਸਲ ਦੀ ਰਹਿੰਦ|ਸੀ ਆਰ ਐਮ", re.I,
+    r"\bc[. ]*r[. ]*m\b|crop residue|paddy straw|stubble|happy seeder|super seeder|पराली|फसल अवशेष|सी ?आर ?एम|"
+    r"ਪਰਾਲੀ|ਫ਼?ਸਲ ਦੀ ਰਹਿੰਦ|ਸੀ ?ਆਰ ?ਐਮ", re.I,
 )
+CRM_ELIGIBILITY = re.compile(
+    r"\b(?:i|we|my|our)\b.*\b(?:eligible|eligibility|qualify|qualified)\b|would i (?:get|have got|have received)|"
+    r"(?:मैं|मेरी|हम|मुझे).*(?:पात्र|योग्य|हकदार|पाऊँगा)|(?:ਮੈਂ|ਮੇਰੀ|ਅਸੀਂ|ਮੈਨੂੰ).*(?:ਯੋਗ|ਪਾਤਰ|ਹੱਕਦਾਰ)", re.I,
+)
+CRM_CHECK = {
+    "pending": (
+        "I can check two basic conditions for the closed Punjab CRM round: where you farm and who would apply.",
+        "पंजाब सीआरएम के बंद दौर की दो बातें जाँच सकते हैं। आपका खेत कहाँ है और आवेदन कौन करता।",
+        "ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ ਦੇ ਬੰਦ ਹੋਏ ਗੇੜ ਦੀਆਂ ਦੋ ਗੱਲਾਂ ਜਾਂਚ ਸਕਦੇ ਹਾਂ। ਖੇਤ ਕਿੱਥੇ ਹੈ ਤੇ ਅਰਜ਼ੀ ਕੌਣ ਦਿੰਦਾ।",
+    ),
+    "basic_match": (
+        "As an individual farmer in Punjab, you meet the two basic conditions I can check. "
+        "I cannot confirm full eligibility. The machine must also be on the approved list, and the department selects applicants.",
+        "पंजाब के व्यक्तिगत किसान के तौर पर आप दोनों बुनियादी शर्तें पूरी करते हैं। पूरी पात्रता की पुष्टि नहीं कर सकता। "
+        "मशीन भी मंज़ूर सूची में होनी चाहिए और चयन विभाग करता है।",
+        "ਪੰਜਾਬ ਦੇ ਵਿਅਕਤੀਗਤ ਕਿਸਾਨ ਵਜੋਂ ਤੁਸੀਂ ਦੋਵੇਂ ਮੁੱਢਲੀਆਂ ਸ਼ਰਤਾਂ ਪੂਰੀਆਂ ਕਰਦੇ ਹੋ। ਪੂਰੀ ਯੋਗਤਾ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ। "
+        "ਮਸ਼ੀਨ ਵੀ ਮਨਜ਼ੂਰ ਸੂਚੀ ਵਿੱਚ ਹੋਣੀ ਚਾਹੀਦੀ ਹੈ ਤੇ ਚੋਣ ਵਿਭਾਗ ਕਰਦਾ ਹੈ।",
+    ),
+    "outside_state": (
+        "Your farm is outside Punjab, so it does not meet this Punjab round’s location requirement.",
+        "आपका खेत पंजाब के बाहर है। इसलिए पंजाब के इस दौर की जगह वाली शर्त पूरी नहीं होती।",
+        "ਤੁਹਾਡਾ ਖੇਤ ਪੰਜਾਬ ਤੋਂ ਬਾਹਰ ਹੈ। ਇਸ ਲਈ ਪੰਜਾਬ ਦੇ ਇਸ ਗੇੜ ਦੀ ਥਾਂ ਵਾਲੀ ਸ਼ਰਤ ਪੂਰੀ ਨਹੀਂ ਹੁੰਦੀ।",
+    ),
+    "group": (
+        "You are applying for a group. This check covers individual farmers only. Groups have separate rules that I cannot verify here.",
+        "आप समूह के लिए आवेदन कर रहे हैं। यह जाँच व्यक्तिगत किसानों के लिए है। समूह के अलग नियमों की यहाँ पुष्टि नहीं हो सकती।",
+        "ਤੁਸੀਂ ਸਮੂਹ ਲਈ ਅਰਜ਼ੀ ਦੇ ਰਹੇ ਹੋ। ਇਹ ਜਾਂਚ ਵਿਅਕਤੀਗਤ ਕਿਸਾਨਾਂ ਲਈ ਹੈ। ਸਮੂਹ ਦੇ ਵੱਖਰੇ ਨਿਯਮਾਂ ਦੀ ਇੱਥੇ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕਦੀ।",
+    ),
+    "closed": (
+        "The 2026–27 Punjab CRM round is closed to new applications.",
+        "पंजाब सीआरएम 2026–27 के नए आवेदन बंद हैं।",
+        "ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ 2026–27 ਦੀਆਂ ਨਵੀਆਂ ਅਰਜ਼ੀਆਂ ਬੰਦ ਹਨ।",
+    ),
+}
 CRM_DOCUMENTS = (
     "For individual registration, not bill uploads, the portal listed",
     "व्यक्तिगत पंजीकरण के लिए ये कागज़ थे, बिल अपलोड करने के लिए नहीं।",
@@ -196,7 +234,17 @@ def _log_failure(stage: str, error: GeminiError) -> None:
 
 def run_query(request: QueryRequest, database: SchemeDatabase, settings: Settings) -> QueryResponse:
     named = bool(PM_KISAN.search(request.query) and not OTHER_SCHEME.search(request.query))
-    crm = bool(CRM.search(request.query) and not named)
+    previous_crm = bool(request.context and (
+        request.context.scheme_id == "punjab-crm" or CRM.search(request.context.question)
+    ))
+    checking = bool(CRM_ELIGIBILITY.search(request.query) or (previous_crm and (
+        request.context.follow_up or PERSONAL.search(request.query)
+        or re.search(r"\b(?:eligible|eligibility|qualify)\b|पात्र|योग्य|ਯੋਗ|ਪਾਤਰ", request.query, re.I)
+    )))
+    other_topic = named or OTHER_SCHEME.search(request.query)
+    crm = not other_topic and (
+        bool(CRM.search(request.query)) or (previous_crm and checking)
+    )
     try:
         gemini = GeminiClient.from_settings(settings)
         extracted = gemini.extract_facts(request.query, request.ui_language, request.context)
@@ -210,6 +258,13 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     if extracted:
         profile = merge_profiles(profile, extracted.extracted_facts)
     normalized = extracted.normalized_query_en if extracted else ""
+    if previous_crm and not other_topic and extracted and extracted.wants_eligibility_check and re.search(
+        r"\b(?:this scheme|that scheme|for it|this one)\b|इसके लिए|इस योजना|ਇਸ ਲਈ|ਇਸ ਸਕੀਮ", request.query, re.I,
+    ):
+        crm = checking = True
+    if not other_topic and CRM.search(normalized):
+        crm = True
+        checking = checking or bool(CRM_ELIGIBILITY.search(normalized))
     lang = request.response_language or (extracted.detected_language if extracted else request.ui_language)
     eligible = []
     potential = []
@@ -217,21 +272,35 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
 
     for row in database.eligibility_rows(profile):
+        # Never substitute a different scheme if the requested CRM record is unavailable.
+        if crm and row["id"] != "punjab-crm":
+            continue
         # Published notices remain readable, but are never personal recommendations.
         if row["extra_rules"].get("applications_open") is False:
-            if row["is_active"] and row["id"] == "punjab-crm" and (crm or (not named and CRM.search(normalized))):
+            if row["is_active"] and row["id"] == "punjab-crm" and crm:
+                # Keep the topic for pronoun-only follow-ups even when Gemini is unavailable.
+                topic = normalized if CRM.search(normalized) else "Punjab CRM 2026-27"
+                missing = []
                 answer = row["short_summary"][lang]
+                scope = row.get("crm_scope")
+                if checking and scope:
+                    index = LANGUAGE_INDEX[lang]
+                    if scope in ("state", "applicant_type"):
+                        missing = _field_prompts({scope: [row["id"]]}, lang)
+                        answer = CRM_CHECK["pending"][index]
+                    else:
+                        answer = CRM_CHECK[scope][index] + " " + CRM_CHECK["closed"][index]
                 if wants_documents:
                     labels = [doc.label for doc in localized_documents(row["required_documents"], lang)]
                     answer += f" {CRM_DOCUMENTS[LANGUAGE_INDEX[lang]]} " + ", ".join(labels)
-                else:
+                elif not (checking and scope):
                     answer += " " + row["benefit_summary"][lang]
                 return QueryResponse(
-                    response_language=lang, normalized_query_en=normalized, farmer_profile=profile,
+                    response_language=lang, normalized_query_en=topic, farmer_profile=profile,
                     answer=answer, used_fallback=extracted is None,
                     closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=row["source_url"]),
                     eligible_schemes=[], potentially_eligible_schemes=[], ineligible_count=0,
-                    missing_facts=[], citations=[],
+                    missing_facts=missing, citations=[],
                 )
             continue
         if not row["passes_sql"]:
