@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getChecklist } from './api.js'
-
-const dateLocales = { en: 'en-IN', hi: 'hi-IN', pa: 'pa-IN' }
+import { checklistDate } from './checklistDownload.js'
 
 export function Checklist({ scheme, language, text, onClose }) {
   const dialog = useRef(null)
@@ -28,9 +27,7 @@ export function Checklist({ scheme, language, text, onClose }) {
     return () => controller.abort()
   }, [scheme.id, language, text])
 
-  const verifiedDate = sheet && new Intl.DateTimeFormat(dateLocales[language], {
-    dateStyle: 'long', timeZone: 'UTC',
-  }).format(new Date(`${sheet.verified_at}T00:00:00Z`))
+  const verifiedDate = sheet && checklistDate(sheet.verified_at, language)
 
   function dismiss() {
     dialog.current.close()

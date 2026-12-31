@@ -1,12 +1,13 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { askQuestion, matchInterviewReply } from './api.js'
+import { askQuestion, getChecklist, matchInterviewReply } from './api.js'
 import { Checklist } from './Checklist.jsx'
+import { completedChecklist, createChecklistPdf } from './checklistDownload.js'
 import { copy, languages } from './i18n.js'
 import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
-import { isShortConfirmation, isStopReply, spokenChoice } from './spokenReply.js'
+import { asksForExplanation, isShortConfirmation, isStopReply, spokenChoice } from './spokenReply.js'
 import { useAnswerAudio } from './useAnswerAudio.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './styles.css'
@@ -26,14 +27,27 @@ function App() {
   const [progress, setProgress] = useState({ answers: {}, step: 0 })
   const [prompting, setPrompting] = useState(false)
   const handsFree = useRef(false)
-  const [retryPrompt, setRetryPrompt] = useState(false)
+  const [promptMode, setPromptMode] = useState(null)
+  const retryPrompt = promptMode?.kind === 'retry'
+  const explaining = promptMode?.kind === 'explain'
   const fact = currentQuestion(result, progress)
   const speech = useMemo(() => {
+    if (result?.download) {
+      const { ready, instruction } = copy[result.response_language].checklist
+      return { response_language: result.response_language, answer: [result.answer, ready, instruction].join(' ') }
+    }
     if (!prompting || !result) return result
     const next = currentQuestion(result, progress)
     if (!next) return null
     const labels = next.options.map((option) => option.label).join(', ')
     const messages = copy[result.response_language]
+    if (explaining) {
+      const question = next.field === 'confirmReplies' ? next.prompt : ''
+      return {
+        answer: [next.explanation, question, next.type === 'boolean' && !question ? messages.sayYesNo : ''].filter(Boolean).join(' '),
+        response_language: result.response_language,
+      }
+    }
     const first = !progress.step && !Object.keys(progress.answers).length
     const hint = first && result.request.voice && !progress.review ? messages.voiceIntro : ''
     const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
@@ -43,13 +57,17 @@ function App() {
       answer: [retry || hint, next.prompt, allowDetails ? '' : choices].filter(Boolean).join(' '),
       response_language: result.response_language,
     }
-  }, [result, progress, prompting, retryPrompt])
+  }, [result, progress, prompting, promptMode])
   const audio = useAnswerAudio(speech, () => {
     if (!fact || document.hidden) return
     if (!prompting) setPrompting(true)
     else if (handsFree.current) startVoice(fact)
   })
   const text = copy[language]
+  useEffect(() => {
+    const url = result?.download?.url
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [result])
   const hasProfile = profile && Object.values(profile).some((value) => (
     value !== null && (!Array.isArray(value) || value.length > 0)
   ))
@@ -77,13 +95,26 @@ function App() {
     setQueryError(null)
     try {
       const answer = await askQuestion(request.query, request.language, request.profile, request)
+      const scheme = completedChecklist(answer, request)
+      let download = null
+      if (scheme) {
+        try {
+          const sheet = await getChecklist(scheme.id, answer.response_language, AbortSignal.timeout(8000))
+          if (sheet.documents.length) {
+            const file = await createChecklistPdf(sheet, answer.response_language)
+            download = { scheme, url: URL.createObjectURL(file) }
+          }
+        } catch {
+          // Keep the eligibility answer and existing print dialog usable if PDF creation fails.
+        }
+      }
       if (request.autoLanguage) changeLanguage(answer.response_language)
       setProgress({ answers: {}, step: 0 })
       setPrompting(Boolean(answer.missing_facts?.length) && (!answer.answer || request.continueInterview))
       const unresolved = request.replyField && answer.missing_facts?.some((item) => item.field === request.replyField)
       handsFree.current = Boolean(request.voice) && !unresolved
-      setRetryPrompt(false)
-      setResult({ ...answer, request })
+      setPromptMode(null)
+      setResult({ ...answer, request, download })
       setProfile(answer.farmer_profile)
       saveFarmerProfile(answer.farmer_profile)
       if (request.clearInput) setQuestion('')
@@ -127,7 +158,7 @@ function App() {
       const replies = await matchInterviewReply(transcript, prompts)
       const review = reviewReplies(result.response_language, prompts, replies)
       if (review) {
-        setRetryPrompt(false)
+        setPromptMode(null)
         setProgress({ ...progress, review })
         setPrompting(true)
         return
@@ -143,9 +174,18 @@ function App() {
   function retryVoiceReply() {
     setQueryError('confirmVoiceReply')
     if (!retryPrompt) {
-      setRetryPrompt(true)
+      setPromptMode({ kind: 'retry' })
       setPrompting(true)
     }
+  }
+
+  function explainQuestion(spoken) {
+    setQueryError(null)
+    voice.clearError()
+    handsFree.current = spoken
+    setPrompting(true)
+    // A fresh request also replays the explanation if the user asks twice.
+    setPromptMode({ kind: 'explain' })
   }
 
   const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage, target) => {
@@ -154,6 +194,7 @@ function App() {
         handsFree.current = false
         return
       }
+      if (target.explanation && asksForExplanation(transcript)) return explainQuestion(true)
       const choice = spokenChoice(target, transcript)
       if (choice !== undefined) return answerFollowUp(target, choice, true)
       if (target.field.startsWith('pm_kisan_') && transcript.trim().split(/\s+/).length > 1) {
@@ -181,7 +222,7 @@ function App() {
     audio.stop()
     voice.clearError()
     setQueryError(null)
-    setRetryPrompt(false)
+    setPromptMode(null)
     if (fact.type === 'text' && !spoken) {
       return submitQuestion(value, { fact, inputLanguage: answerLanguage, responseLanguage: answerLanguage })
     }
@@ -218,7 +259,7 @@ function App() {
     setProgress({ answers: {}, step: 0 })
     setPrompting(false)
     handsFree.current = false
-    setRetryPrompt(false)
+    setPromptMode(null)
     setResult(null)
     setQuestion('')
     setQueryError(null)
@@ -275,7 +316,7 @@ function App() {
                 {asking ? text.asking : text.voiceStatus[voice.phase] || text.record}
               </p>
               {voiceTarget && voice.phase !== 'idle' && (
-                <p data-result-language lang={result.response_language} className="mt-2">{voiceTarget.prompt}</p>
+                <p data-result-language lang={result.response_language} className="mt-2">{explaining ? voiceTarget.explanation : voiceTarget.prompt}</p>
               )}
               {voice.phase !== 'idle' && (
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -291,7 +332,14 @@ function App() {
             </div>
           </div>
           {voice.interim && <p className="mb-4 text-[#365442]">{voice.interim}</p>}
-          <form onSubmit={(event) => { event.preventDefault(); void submitQuestion(question) }}>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            if (fact?.explanation && asksForExplanation(question)) {
+              setQuestion('')
+              return explainQuestion(false)
+            }
+            void submitQuestion(question)
+          }}>
             <label htmlFor="question" className="mb-2 block text-lg font-bold">{text.questionLabel}</label>
             <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
               <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)}
@@ -316,7 +364,8 @@ function App() {
 
         {result && (
           <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp}
-            fact={fact} prompting={prompting} onReplay={() => { handsFree.current = false; setPrompting(false) }}
+            fact={fact} prompting={prompting} explaining={explaining} onExplain={() => explainQuestion(false)}
+            onReplay={() => { handsFree.current = false; setPromptMode(null); setPrompting(false) }}
             onVoiceReply={startVoice} onRetryAnswer={() => void repeatAnswer(result.response_language)}
             onChecklist={(scheme) => {
               audio.stop()

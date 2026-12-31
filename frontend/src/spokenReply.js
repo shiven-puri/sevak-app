@@ -9,6 +9,15 @@ export function isShortConfirmation(transcript) {
   return [...yes, ...no].includes(normalized(transcript))
 }
 
+export function asksForExplanation(transcript) {
+  const reply = normalized(transcript)
+  return /^(please )?help( me)?$/.test(reply)
+    || /\b(explain|clarify|rephrase|simplify|what (do you mean|does .+ mean|is meant by)|what s .+ mean|don t understand|didn t understand|do not understand|simpler words|not clear)\b/.test(reply)
+    || /\b(samjha\w*|samajh (mein )?nahi\w*|kya matlab|ki matlab|matlab (kya|ki))\b/.test(reply)
+    || /समझा|समझ( में)? नहीं|नहीं समझ|मतलब|क्या अर्थ|आसान भाषा|सरल शब्द/.test(reply)
+    || /ਸਮਝਾ|ਸਮਝ (ਨਹੀਂ|ਨੀ)|ਨਹੀਂ ਸਮਝ|ਮਤਲਬ|ਕੀ ਅਰਥ|ਸੌਖੇ ਸ਼ਬਦ|ਸੌਖੀ ਭਾਸ਼ਾ/.test(reply)
+}
+
 export function isStopReply(transcript) {
   return ['stop', 'cancel', 'stop listening', 'रुकें', 'रुको', 'बंद करो', 'बस', 'ਬੱਸ', 'ਰੁਕੋ', 'ਬੰਦ ਕਰੋ'].includes(normalized(transcript))
 }

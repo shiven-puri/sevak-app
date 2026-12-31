@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from '../src/interview.js'
-import { spokenChoice } from '../src/spokenReply.js'
+import { asksForExplanation, spokenChoice } from '../src/spokenReply.js'
+
+test('recognise requests for simpler wording without treating ordinary replies as help', () => {
+  for (const phrase of [
+    'Explain', 'Can you explain that?', 'What does inheritance mean?', 'I didn’t understand',
+    'सवाल समझाओ', 'मुझे समझ में नहीं आया', 'इसका क्या मतलब है?', 'Samjha do',
+    'ਸਵਾਲ ਸਮਝਾਓ', 'ਮੈਨੂੰ ਸਮਝ ਨਹੀਂ ਆਈ', 'ਇਸ ਦਾ ਕੀ ਮਤਲਬ ਹੈ?', 'Ki matlab?',
+  ]) assert.equal(asksForExplanation(phrase), true, phrase)
+  for (const phrase of ['Yes', 'No', 'stop', 'पंजाब', 'ਹਾਂ ਜੀ', 'I help my father farm', 'I inherited it in 2020']) {
+    assert.equal(asksForExplanation(phrase), false, phrase)
+  }
+})
 
 // Punjab applicants. Expected decisions are hand-labelled from the revised
 // PM-KISAN guidelines §§4–5, independently of the interview's branching.
@@ -95,6 +106,8 @@ for (const [language, no, yes, unclear, conflict] of [
       while (!Object.values(progress.answers).includes(false)) {
         const question = currentQuestion(result, progress)
         if (!question) break
+        assert.ok(question.explanation && question.explanation !== question.prompt)
+        assert.match(question.explanation, { en: /[a-z]/, hi: /\p{Script=Devanagari}/u, pa: /\p{Script=Gurmukhi}/u }[language])
         const screen = fields[question.field][question.step]
         const key = progress.detail === undefined ? screen : details[screen][progress.detail]
         assert.ok(key && !visited.has(key), name)
@@ -114,6 +127,7 @@ for (const [language, no, yes, unclear, conflict] of [
   test(language + ': rejecting a mistaken multi-answer proposal leaves the interview open', () => {
     const prompts = pendingPrompts(result, start)
     const review = reviewReplies(language, prompts, { 0: true, 1: true, 6: false })
+    assert.ok(review.explanation)
     assert.equal(spokenChoice(review, conflict), undefined)
     const retry = applyReply(result, { ...start, review }, review, spokenChoice(review, no))
     assert.deepEqual(pendingPrompts(result, retry), prompts)

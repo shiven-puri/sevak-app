@@ -72,9 +72,15 @@ function SchemeCards({ schemes, title, language, tone, text, busy, onChecklist }
   )
 }
 
-export function Results({ result, text, audio, busy, fact, prompting, onReplay, onFollowUp, onVoiceReply, onChecklist, onRetryAnswer }) {
+export function Results({ result, text, audio, busy, fact, prompting, explaining, onExplain, onReplay, onFollowUp, onVoiceReply, onChecklist, onRetryAnswer }) {
   const answerPanel = useRef(null)
+  const downloadButton = useRef(null)
   useEffect(() => {
+    if (downloadButton.current) {
+      downloadButton.current.focus({ preventScroll: true })
+      downloadButton.current.scrollIntoView({ block: 'center' })
+      return
+    }
     answerPanel.current?.scrollIntoView({ block: 'start' })
   }, [result, fact?.field, fact?.prompt])
   const active = audio.phase !== 'idle'
@@ -135,11 +141,36 @@ export function Results({ result, text, audio, busy, fact, prompting, onReplay, 
         )}
       </section>
 
+      {result.download && (
+        <section className={panel + ' text-center'} lang={result.response_language} data-result-language>
+          <h2 className="text-xl font-bold">{text.checklist.ready}</h2>
+          <p className="mt-2">{text.checklist.instruction}</p>
+          <a ref={downloadButton} href={result.download.url}
+            download={`${result.download.scheme.id}-${result.response_language}.pdf`}
+            className="mx-auto mt-5 flex w-fit flex-col items-center gap-3 rounded-2xl px-3 pb-2 text-xl font-bold text-[#165637] focus-visible:outline-2 focus-visible:outline-offset-4">
+            <span className="grid size-28 place-items-center rounded-full bg-[#165637] text-white shadow-md">
+              <svg aria-hidden="true" width="56" height="56" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+              </svg>
+            </span>
+            {text.checklist.download}
+          </a>
+        </section>
+      )}
+
       {fact && (
         <section aria-labelledby="follow-up-heading" className={panel}>
           <h2 id="follow-up-heading" className="mb-3 text-xl font-bold">{text.followUps}</h2>
+          {explaining && (
+            <p role="status" lang={result.response_language} className="mb-3 rounded-xl bg-green-50 p-3">{fact.explanation}</p>
+          )}
           <FollowUp key={fact.field} fact={fact} text={text} language={result.response_language}
             disabled={busy} onFollowUp={onFollowUp} />
+          {fact.explanation && (
+            <button type="button" className="mr-3 min-h-12 cursor-pointer font-semibold text-[#165637] underline disabled:opacity-50"
+              disabled={busy} onClick={onExplain}>{text.explain}</button>
+          )}
           <button type="button" className="min-h-12 cursor-pointer font-semibold text-[#165637] underline disabled:opacity-50"
             disabled={busy} onClick={() => onVoiceReply(fact)}>
             {text.speakReply}
