@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from backend.app.config import Settings
 from backend.app.db import DatabaseUnavailable, SchemeDatabase
 from backend.app.models import DocumentItem, LanguageCode
-from backend.app.providers.gemini import GeminiClient
+from backend.app.providers.gemini import GeminiClient, InterviewGuidance
 from backend.app.providers.gemini_http import GeminiError
 from backend.app.providers.sarvam import SarvamSpeech
 from backend.app.providers.speech import AUDIO_EXTENSIONS, SpeechUnavailable, STTProvider, Transcript, TTSProvider
@@ -50,6 +50,19 @@ class InterviewRequest(BaseModel):
 
     transcript: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)]
     questions: list[Annotated[str, StringConstraints(min_length=1, max_length=600)]] = Field(min_length=1, max_length=20)
+
+
+class InterviewHelpRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    field: str = Field(min_length=1, max_length=60)
+    language: LanguageCode
+    question: str = Field(min_length=1, max_length=1500)
+    options: list[Annotated[str, StringConstraints(min_length=1, max_length=160)]] = Field(max_length=20)
+    explanation: str = Field(max_length=1000)
+    transcript: str = Field(min_length=1, max_length=1500)
+    previous_reply: str = Field(default="", max_length=1500)
+    previous_help: str = Field(default="", max_length=1000)
 
 
 class TTSRequest(BaseModel):
@@ -129,6 +142,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/pm-kisan/replies")
     def interview_replies(request: InterviewRequest) -> dict[int, bool]:
         return GeminiClient.from_settings(settings).interview_replies(request.transcript, request.questions)
+
+    @app.post("/api/v1/interview/help", response_model=InterviewGuidance)
+    def interview_help(request: InterviewHelpRequest) -> InterviewGuidance:
+        return GeminiClient.from_settings(settings).interview_help(**request.model_dump())
 
     @app.post("/api/v1/stt", response_model=Transcript)
     async def stt(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isShortConfirmation, spokenChoice } from '../src/spokenReply.js'
+import { isShortConfirmation, needsGuidance, spokenChoice } from '../src/spokenReply.js'
 import { advance, applyReply, currentQuestion, pendingPrompts, reviewReplies } from '../src/interview.js'
 
 test('recognizes a short confirmation but leaves complete sentences to context', () => {
@@ -12,6 +12,20 @@ test('recognizes a short confirmation but leaves complete sentences to context',
 const history = { field: 'pm_kisan_land_history', type: 'boolean' }
 const exclusions = { field: 'pm_kisan_no_exclusions', type: 'boolean' }
 const start = { answers: {}, step: 0 }
+
+test('uncertainty requests guidance and never silently selects Other', () => {
+  const options = [{ label: 'Other', value: 'other' }, { label: 'Happy Seeder', value: 'happy' }]
+  for (const field of ['crm_machine', 'crm_variant', 'applicant_type']) {
+    const fact = { field, type: 'select', options }
+    for (const reply of ["I don’t know", "I dont know which option to choose", "Which one should I choose?",
+      "I'm not sure about Happy Seeder", "पता नहीं", "मुझे नहीं पता", "ਪਤਾ ਨਹੀਂ", "ਮੈਨੂੰ ਨਹੀਂ ਪਤਾ"]) {
+      assert.equal(needsGuidance(reply), true, reply)
+      assert.equal(spokenChoice(fact, reply), undefined, reply)
+    }
+    assert.equal(spokenChoice(fact, 'Other'), 'other')
+  }
+  for (const reply of ['Happy Seeder', 'for myself', 'दस', 'ਹਾਂ', 'Other']) assert.equal(needsGuidance(reply), false)
+})
 
 test('CRM keeps single and multi-crop seeders distinct and never guesses a size', () => {
   const choices = (field, values) => ({ field, type: 'select', options: values.map(value => ({ value, label: value })) })

@@ -18,12 +18,19 @@ export function asksForExplanation(transcript) {
     || /ਸਮਝਾ|ਸਮਝ (ਨਹੀਂ|ਨੀ)|ਨਹੀਂ ਸਮਝ|ਮਤਲਬ|ਕੀ ਅਰਥ|ਸੌਖੇ ਸ਼ਬਦ|ਸੌਖੀ ਭਾਸ਼ਾ/.test(reply)
 }
 
+export function needsGuidance(transcript) {
+  const reply = normalized(transcript)
+  return /\b(don t know|dont know|do not know|no idea|not sure|unsure|confused|which (one|option|should)|help me (choose|decide)|what should i|compare|difference between|pata nahi\w*|samajh nahi\w*)\b/.test(reply)
+    || /पता नहीं|नहीं पता|कौन सा चुन|क्या चुन|क्या लूँ|नहीं जान|फ़?र्क|समझ नहीं|पक्का नहीं/.test(reply)
+    || /ਪਤਾ ਨਹੀਂ|ਨਹੀਂ ਪਤਾ|ਪਤਾ ਨੀ|ਕੀ ਚੁਣ|ਕਿਹੜਾ ਚੁਣ|ਨਹੀਂ ਜਾਣ|ਫ਼?ਰਕ|ਸਮਝ ਨਹੀਂ|ਪੱਕਾ ਨਹੀਂ/.test(reply)
+}
+
 export function isStopReply(transcript) {
   return ['stop', 'cancel', 'stop listening', 'रुकें', 'रुको', 'बंद करो', 'बस', 'ਬੱਸ', 'ਰੁਕੋ', 'ਬੰਦ ਕਰੋ'].includes(normalized(transcript))
 }
 
 function machineChoice(fact, reply) {
-  if (['other', 'i don t know', 'दूसरी', 'पता नहीं', 'ਹੋਰ', 'ਪਤਾ ਨਹੀਂ'].includes(reply)) return 'other'
+  if (['other', 'दूसरी', 'ਹੋਰ'].includes(reply)) return 'other'
   if (fact.field === 'crm_machine') {
     const names = {
       happy: ['happy seeder', 'हैप्पी सीडर', 'ਹੈਪੀ ਸੀਡਰ'],

@@ -31,6 +31,19 @@ export function askQuestion(query, language, profile, { context, responseLanguag
   })
 }
 
+export function getInterviewHelp(fact, language, transcript, previous) {
+  return request('/interview/help', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({
+      language, transcript, field: fact.field, question: fact.prompt,
+      options: fact.options.map(option => option.label), explanation: fact.explanation || '',
+      previous_reply: previous?.transcript, previous_help: previous?.message,
+    }),
+  })
+}
+
 export function matchInterviewReply(transcript, questions) {
   return request('/pm-kisan/replies', {
     method: 'POST',

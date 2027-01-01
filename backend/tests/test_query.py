@@ -57,6 +57,21 @@ def cite_scheme(database, gemini, scheme_id):
     gemini.generate_answer.return_value = GroundedAnswer(answer="Verified answer", citation_ids=[chunk_id])
 
 
+def test_interview_help_is_read_only_and_has_no_eligibility_path(query_client):
+    client, database, gemini = query_client
+    payload = {"field": "applicant_type", "language": "en", "transcript": "I don't know",
+               "question": "Who is applying?", "options": ["Individual farmer", "Cooperative"], "explanation": ""}
+    gemini.interview_help.return_value = {"message": "Whose name will be on the form?"}
+    response = client.post("/api/v1/interview/help", json=payload)
+    assert response.json() == gemini.interview_help.return_value
+    assert client.post("/api/v1/interview/help", json=payload | {"farmer_profile": {}}).status_code == 422
+    gemini.interview_help.side_effect = GeminiError("offline")
+    assert client.post("/api/v1/interview/help", json=payload).status_code == 503
+    database.eligibility_rows.assert_not_called()
+    gemini.extract_facts.assert_not_called()
+    gemini.interview_replies.assert_not_called()
+
+
 def test_query_cites_only_schemes_that_pass_sql_and_extra_rules(query_client):
     client, database, gemini = query_client
     gemini.extract_facts.return_value = extract(land_acres=3)

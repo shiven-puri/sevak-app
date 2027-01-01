@@ -1,13 +1,13 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { askQuestion, getChecklist, matchInterviewReply } from './api.js'
+import { askQuestion, getChecklist, getInterviewHelp, matchInterviewReply } from './api.js'
 import { Checklist } from './Checklist.jsx'
 import { completedChecklist, createChecklistPdf } from './checklistDownload.js'
 import { copy, languages } from './i18n.js'
 import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
-import { asksForExplanation, isShortConfirmation, isStopReply, spokenChoice } from './spokenReply.js'
+import { asksForExplanation, isShortConfirmation, isStopReply, needsGuidance, spokenChoice } from './spokenReply.js'
 import { useAnswerAudio } from './useAnswerAudio.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './styles.css'
@@ -31,6 +31,7 @@ function App() {
   const retryPrompt = promptMode?.kind === 'retry'
   const explaining = promptMode?.kind === 'explain'
   const fact = currentQuestion(result, progress)
+  const guidance = promptMode?.message || (explaining && fact?.explanation)
   const speech = useMemo(() => {
     if (result?.download) {
       const { ready, instruction } = copy[result.response_language].checklist
@@ -41,6 +42,9 @@ function App() {
     if (!next) return null
     const labels = next.options.map((option) => option.label).join(', ')
     const messages = copy[result.response_language]
+    if (promptMode?.kind === 'help') {
+      return { answer: promptMode.prompt, response_language: result.response_language }
+    }
     if (explaining) {
       const question = next.field === 'confirmReplies' ? next.prompt : ''
       return {
@@ -189,15 +193,45 @@ function App() {
     setPromptMode({ kind: 'explain' })
   }
 
+  async function guideInterview(transcript, spoken) {
+    // Only change the prompt. Guidance never supplies a fact or submits a scheme query.
+    audio.stop()
+    voice.clearError()
+    setQueryError(null)
+    setAsking(true)
+    handsFree.current = spoken
+    try {
+      const previous = promptMode?.kind === 'help' ? promptMode : null
+      const { message } = await getInterviewHelp(fact, result.response_language, transcript, previous)
+      // A yes/no reply must always refer to the exact rule we asked about.
+      const prompt = fact.type === 'boolean' ? message + ' ' + fact.prompt : message
+      setPromptMode({ kind: 'help', transcript, message, prompt })
+      setPrompting(true)
+    } catch {
+      explainQuestion(spoken)
+    } finally {
+      setAsking(false)
+    }
+  }
+
+  function handleInterviewInput(target, transcript, spoken) {
+    const choice = spokenChoice(target, transcript)
+    if (needsGuidance(transcript)) void guideInterview(transcript, spoken)
+    else if (choice !== undefined) void answerFollowUp(target, choice, spoken)
+    else if (target.type === 'select' && (spoken || promptMode?.kind === 'help' || asksForExplanation(transcript))) {
+      void guideInterview(transcript, spoken)
+    } else if (target.explanation && asksForExplanation(transcript)) explainQuestion(spoken)
+    else return false
+    return true
+  }
+
   const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage, target) => {
     if (target) {
       if (isStopReply(transcript)) {
         handsFree.current = false
         return
       }
-      if (target.explanation && asksForExplanation(transcript)) return explainQuestion(true)
-      const choice = spokenChoice(target, transcript)
-      if (choice !== undefined) return answerFollowUp(target, choice, true)
+      if (handleInterviewInput(target, transcript, true)) return
       if (target.field.startsWith('pm_kisan_') && transcript.trim().split(/\s+/).length > 1) {
         return interpretReply(transcript)
       }
@@ -223,7 +257,8 @@ function App() {
     audio.stop()
     voice.clearError()
     setQueryError(null)
-    setPromptMode(null)
+    // Clearing help before the next question arrives would replay the old prompt
+    // and reopen its microphone while the request is still pending.
     if (fact.field === 'crm_machine' || fact.field === 'crm_variant') {
       // Equipment belongs to this conversation, never to a saved farmer profile.
       return sendQuestion({
@@ -234,11 +269,13 @@ function App() {
       })
     }
     if (fact.type === 'text' && !spoken) {
+      if (needsGuidance(value)) return guideInterview(value, false)
       return submitQuestion(value, { fact, inputLanguage: answerLanguage, responseLanguage: answerLanguage })
     }
     const next = applyReply(result, progress, fact, value)
     const local = fact.step !== undefined || progress.review || value === 'PB'
     if (local && !Object.values(next.answers).includes(false) && currentQuestion(result, next)) {
+      setPromptMode(null)
       setProgress(next)
       handsFree.current = spoken
       setPrompting(true)
@@ -326,7 +363,7 @@ function App() {
                 {asking ? text.asking : text.voiceStatus[voice.phase] || text.record}
               </p>
               {voiceTarget && voice.phase !== 'idle' && (
-                <p data-result-language lang={result.response_language} className="mt-2">{explaining ? voiceTarget.explanation : voiceTarget.prompt}</p>
+                <p data-result-language lang={result.response_language} className="mt-2">{promptMode?.prompt || guidance || voiceTarget.prompt}</p>
               )}
               {voice.phase !== 'idle' && (
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -344,16 +381,9 @@ function App() {
           {voice.interim && <p className="mb-4 text-[#365442]">{voice.interim}</p>}
           <form onSubmit={(event) => {
             event.preventDefault()
-            if (fact?.explanation && asksForExplanation(question)) {
+            if (fact && handleInterviewInput(fact, question, false)) {
               setQuestion('')
-              return explainQuestion(false)
-            }
-            if (fact && result.closed_scheme?.id === 'punjab-crm') {
-              const choice = spokenChoice(fact, question)
-              if (choice !== undefined) {
-                setQuestion('')
-                return answerFollowUp(fact, choice)
-              }
+              return
             }
             void submitQuestion(question)
           }}>
@@ -381,7 +411,7 @@ function App() {
 
         {result && (
           <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp}
-            fact={fact} prompting={prompting} explaining={explaining} onExplain={() => explainQuestion(false)}
+            fact={fact} prompting={prompting} guidance={guidance} onExplain={() => explainQuestion(false)}
             onReplay={() => { handsFree.current = false; setPromptMode(null); setPrompting(false) }}
             onVoiceReply={startVoice} onRetryAnswer={() => void repeatAnswer(result.response_language)}
             onChecklist={(scheme) => {

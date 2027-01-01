@@ -72,7 +72,7 @@ function SchemeCards({ schemes, title, language, tone, text, busy, onChecklist }
   )
 }
 
-export function Results({ result, text, audio, busy, fact, prompting, explaining, onExplain, onReplay, onFollowUp, onVoiceReply, onChecklist, onRetryAnswer }) {
+export function Results({ result, text, audio, busy, fact, prompting, guidance, onExplain, onReplay, onFollowUp, onVoiceReply, onChecklist, onRetryAnswer }) {
   const answerPanel = useRef(null)
   const downloadButton = useRef(null)
   useEffect(() => {
@@ -162,8 +162,8 @@ export function Results({ result, text, audio, busy, fact, prompting, explaining
       {fact && (
         <section aria-labelledby="follow-up-heading" className={panel}>
           <h2 id="follow-up-heading" className="mb-3 text-xl font-bold">{text.followUps}</h2>
-          {explaining && (
-            <p role="status" lang={result.response_language} className="mb-3 rounded-xl bg-green-50 p-3">{fact.explanation}</p>
+          {guidance && (
+            <p role="status" lang={result.response_language} className="mb-3 rounded-xl bg-green-50 p-3">{guidance}</p>
           )}
           <FollowUp key={fact.field} fact={fact} text={text} language={result.response_language}
             disabled={busy} onFollowUp={onFollowUp} />

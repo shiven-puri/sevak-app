@@ -139,6 +139,30 @@ def test_individual_denial_does_not_hide_a_separate_correction(client, monkeypat
     assert client.interview_replies(f"{personal} {correction}", questions) == {1: True}
 
 
+def test_interview_guidance_uses_current_options_and_previous_exchange(client, monkeypatch):
+    calls = fake_response(monkeypatch, generated({"message": "Would you like to keep the straw on the surface?"}))
+    reply = client.interview_help(
+        "crm_machine", "en", question="Which machine?", options=["Happy Seeder", "Super Seeder"],
+        transcript="Sow wheat", previous_reply="Not sure", previous_help="What job do you want to do?",
+    )
+    assert reply.model_dump() == {"message": "Would you like to keep the straw on the surface?"}
+    payload = json.loads(calls[0][1]["contents"][0]["parts"][0]["text"])
+    assert payload["turn"]["previous_reply"] == "Not sure"
+    assert payload["turn"]["transcript"] == "Sow wheat"
+    assert "surface mulch" in payload["notes"]
+
+
+@pytest.mark.parametrize("output", [
+    {"message": "You are eligible."}, {"message": "आपको ₹500 मिलेंगे।"}, {"message": "ਸਬਸਿਡੀ ਮਿਲੇਗੀ।"},
+    {"message": "Sure", "choice": "happy"}, {"message": "Okay", "farmer_profile": {"state": "PB"}},
+    {"message": ""}, {"message": "a" * 501}, {"message": "What job? ਤੁਸੀਂ ਕੀ ਕਰਨਾ ਹੈ?"},
+])
+def test_guidance_rejects_invalid_outputs(client, monkeypatch, output):
+    fake_response(monkeypatch, generated(output))
+    with pytest.raises(GeminiError):
+        client.interview_help("crm_machine", "en", transcript="I'm not sure")
+
+
 def test_interview_replies_require_transcript_evidence(client, monkeypatch):
     questions = ["Is the land registered in your name?", "Did you own it in 2019?"]
     transcript = "Yes, it has been mine since 2015."
