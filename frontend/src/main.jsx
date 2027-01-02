@@ -5,7 +5,7 @@ import { Checklist } from './Checklist.jsx'
 import { completedChecklist, createChecklistPdf } from './checklistDownload.js'
 import { asksAboutFit, asksForRecall, followUpMachine, guidanceHistory, machineGuidance, readConversation, saveConversation } from './conversation.js'
 import { copy, languages } from './i18n.js'
-import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from './interview.js'
+import { applyReply, currentQuestion, pendingPrompts, reviewReplies, switchInterviewLanguage, translateProgress } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
 import { asksForExplanation, baleShape, confirmedMachine, isShortConfirmation, isStopReply, machineProposal, needsGuidance, spokenChoice } from './spokenReply.js'
@@ -224,7 +224,48 @@ function App() {
     })
   }
 
-  function selectLanguage(code) {
+  async function selectLanguage(code) {
+    if (fact && result.response_language !== code) {
+      audio.stop()
+      voice.cancel()
+      setVoiceTarget(null)
+      voice.clearError()
+      setQueryError(null)
+      try {
+        let source = result
+        if (!result.interview_translations?.[code]) {
+          // Upgrade a session opened before the API provided translated interview views.
+          setAsking(true)
+          const request = result.request
+          const fresh = await askQuestion(request.query, request.language, request.profile, {
+            ...request, responseLanguage: result.response_language,
+          })
+          source = { ...result, interview_translations: fresh.interview_translations }
+        }
+        const translated = switchInterviewLanguage(source, code)
+        const next = translateProgress(progress, code)
+        const target = currentQuestion(translated, next)
+        let mode = promptMode
+        if (mode?.kind === 'help') {
+          const option = target.options.find(item => item.value === mode.proposedMachine)
+          // Keep free-form replies in guidance mode. The original explanation remains in history.
+          mode = option
+            ? machineProposal(target, { proposed_machine: option.label, message: '' }, code)
+            : { kind: 'help', prompt: target.prompt }
+        }
+        setProgress(next)
+        setResult(translated)
+        setPromptMode(mode)
+        setPrompting(true)
+        changeLanguage(code)
+      } catch {
+        retryRequest.current = null
+        setQueryError('requestFailed')
+      } finally {
+        setAsking(false)
+      }
+      return
+    }
     changeLanguage(code)
     if (recall?.input) return void answerConversation(recall.input, false, code, recall.machine)
     if (result && result.response_language !== code) void repeatAnswer(code)
@@ -441,7 +482,8 @@ function App() {
         <div role="group" aria-label={text.languageLabel}
           className="flex w-fit max-w-full gap-1 rounded-full border border-[#ccd8ca] bg-white p-1">
           {languages.map(({ code, label }) => (
-            <button key={code} type="button" lang={code} aria-pressed={language === code} disabled={busy}
+            <button key={code} type="button" lang={code} aria-pressed={language === code}
+              disabled={busy && !(fact && listening)}
               onClick={() => selectLanguage(code)}
               className="min-h-12 cursor-pointer rounded-full px-3 text-base font-semibold text-[#164a33] hover:bg-[#e5eee1] aria-pressed:bg-[#165637] aria-pressed:text-white aria-pressed:hover:bg-[#10442b] sm:px-4">
               {label}

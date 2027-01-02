@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { baleShape, confirmedMachine, isShortConfirmation, machineProposal, needsGuidance, spokenChoice } from '../src/spokenReply.js'
-import { advance, applyReply, currentQuestion, pendingPrompts, reviewReplies } from '../src/interview.js'
+import { advance, applyReply, currentQuestion, pendingPrompts, reviewReplies, switchInterviewLanguage, translateProgress } from '../src/interview.js'
 
 test('recognizes a short confirmation but leaves complete sentences to context', () => {
   assert.equal(isShortConfirmation('हाँ!'), true)
@@ -134,6 +134,57 @@ test('an exclusion in a confirmed reply stops the interview without clearing the
   const review = reviewReplies('en', prompts, { 0: false, 1: true, 2: false })
   const next = applyReply(result, { ...start, review }, review, true)
   assert.equal(next.answers.pm_kisan_no_exclusions, false)
+})
+
+test('language changes preserve inheritance, pending confirmation and saved future replies', () => {
+  const en = { response_language: 'en', missing_facts: [history, exclusions] }
+  const hi = { ...en, response_language: 'hi' }
+  const pa = { ...en, response_language: 'pa' }
+  const first = applyReply(en, start, currentQuestion(en, start), false)
+  const prompts = pendingPrompts(en, first)
+  const review = reviewReplies('en', prompts, { 0: true, 2: false })
+  const draft = translateProgress({ ...first, review }, 'hi')
+  assert.match(draft.review.prompt, /विरासत/)
+  assert.equal(draft.answers[history.field], undefined)
+  const next = applyReply(hi, draft, draft.review, true)
+  assert.equal(next.step, 2)
+  const switched = translateProgress(next, 'pa')
+  assert.match(currentQuestion(pa, switched).prompt, /ਰਿਕਾਰਡ/)
+  const completed = applyReply(pa, switched, currentQuestion(pa, switched), true)
+  assert.equal(completed.answers[history.field], true)
+  assert.equal(currentQuestion(pa, completed).field, exclusions.field)
+  assert.equal(completed.step, 1)
+})
+
+test('changing language mid-exclusion keeps the current exception and earlier replies', () => {
+  let progress = start
+  let result = { response_language: 'en', missing_facts: [exclusions] }
+  for (const value of [false, false, false, true, false]) {
+    progress = applyReply(result, progress, currentQuestion(result, progress), value)
+  }
+  assert.equal(progress.detail, 1)
+  for (const code of ['hi', 'pa', 'en']) {
+    result = { ...result, response_language: code }
+    progress = translateProgress(progress, code)
+    assert.equal(progress.detail, 1)
+    const next = applyReply(result, progress, currentQuestion(result, progress), false)
+    assert.equal(next.detail, 2)
+  }
+})
+
+test('CRM translations preserve the chosen baler, shape and original view', () => {
+  const options = [{ value: 'baler:medium', label: 'Round over 16 to 25 kg' }]
+  const fact = { field: 'crm_variant', options, scheme_ids: ['punjab-crm'] }
+  const hindi = { ...fact, options: [{ value: 'baler:medium', label: 'गोल 16 से अधिक, 25 किलो तक' }] }
+  const result = { response_language: 'en', request: { crmMachine: 'baler' }, answer: 'Closed',
+    missing_facts: [fact], interview_translations: { hi: { answer: 'बंद', missing_facts: [hindi] } } }
+  const translated = switchInterviewLanguage(result, 'hi')
+  const question = currentQuestion(translated, translateProgress({ ...start, baleShape: 'round' }, 'hi'))
+  assert.match(question.prompt, /कितने किलो/)
+  assert.equal(translated.request.crmMachine, 'baler')
+  assert.equal(spokenChoice(question, 'बीस किलो'), 'baler:medium')
+  assert.equal(switchInterviewLanguage(translated, 'en').answer, result.answer)
+  assert.throws(() => switchInterviewLanguage(result, 'pa'))
 })
 
 test('ownership takes the short path, later inheritance requires its own record check', () => {

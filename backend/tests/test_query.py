@@ -250,6 +250,13 @@ def test_crm_machine_selection_needs_exact_variant_and_sql_match(query_client, l
     fact, = result["missing_facts"]
     assert fact["field"] == "crm_variant" and name in fact["prompt"]
     assert [opt["value"] for opt in fact["options"]] == ["happy:9", "happy:10", "happy:11", "happy:12", "other"]
+    assert set(result["interview_translations"]) == {"en", "hi", "pa"} - {lang}
+    for code, view in result["interview_translations"].items():
+        translated, = view["missing_facts"]
+        assert translated["prompt"] != fact["prompt"]
+        assert [o["value"] for o in translated["options"]] == [o["value"] for o in fact["options"]]
+        assert view["closed_scheme"]["name"] == row["name"][code]
+    database.eligibility_rows.assert_called_once()
     for choice in ("happy:9", "happy:13", "tractor", "other"):
         result = client.post(URL, json=request | {"crm_machine": choice}).json()
         assert closed in result["answer"] and "₹" not in result["answer"]
@@ -526,6 +533,12 @@ def test_pm_kisan_record_fallback(query_client, caplog, lang, question, pending,
     assert pending in result["answer"] and result["eligible_schemes"] == []
     assert [m["id"] for m in result["potentially_eligible_schemes"]] == ["pm-kisan"]
     assert len(result["missing_facts"]) == 3
+    assert set(result["interview_translations"]) == {"en", "hi", "pa"} - {lang}
+    for code, view in result["interview_translations"].items():
+        assert [f["field"] for f in view["missing_facts"]] == [f["field"] for f in result["missing_facts"]]
+        assert view["potentially_eligible_schemes"][0]["name"] == getattr(seed.name, code)
+        assert getattr(seed.required_documents[0].label, code) in view["answer"]
+    database.eligibility_rows.assert_called_once()
     for doc in seed.required_documents:
         assert result["answer"].count(getattr(doc.label, lang)) == 1
     assert f"stage={stage}" in caplog.text and question not in caplog.text
@@ -540,6 +553,7 @@ def test_pm_kisan_record_fallback(query_client, caplog, lang, question, pending,
     confirmed = client.post(URL, json=request).json()
     assert [m["id"] for m in confirmed["eligible_schemes"]] == ["pm-kisan"]
     assert not confirmed["missing_facts"] and pending not in confirmed["answer"]
+    assert not confirmed["interview_translations"]
     profile["pm_kisan_no_exclusions"] = False
     excluded = client.post(URL, json=request).json()
     assert not excluded["eligible_schemes"] and not excluded["potentially_eligible_schemes"]

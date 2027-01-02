@@ -187,6 +187,44 @@ const explanations = new Map([
   ]],
 ])
 
+// PM-KISAN replays earlier answers by prompt text. Move all keys together,
+// including replies awaiting confirmation and answers saved for later branches.
+export function translateProgress(progress, language) {
+  const index = languageIndex[language]
+  const labels = new Map()
+  for (const translations of explanations.keys()) {
+    for (const label of translations) labels.set(label, translations[index])
+  }
+  const translate = entries => Object.fromEntries(Object.entries(entries).map(([key, value]) =>
+    [labels.get(key) ?? key, value]))
+  const next = { ...progress }
+  if (progress.history) next.history = translate(progress.history)
+  if (progress.saved) next.saved = translate(progress.saved)
+  if (progress.review) {
+    const proposed = translate(progress.review.proposed)
+    next.review = reviewReplies(language, Object.keys(proposed), Object.values(proposed))
+  }
+  return next
+}
+
+export function switchInterviewLanguage(result, language) {
+  const view = result.interview_translations?.[language]
+  const { answer, closed_scheme, eligible_schemes, potentially_eligible_schemes, missing_facts } = result
+  const original = { answer, closed_scheme, eligible_schemes, potentially_eligible_schemes, missing_facts }
+  // A stale tab may need to load translations once. Never accept a different interview.
+  const identity = facts => facts.map(item =>
+    [item.field, item.scheme_ids, item.options.map(option => option.value)])
+  if (!view || JSON.stringify(identity(missing_facts)) !== JSON.stringify(identity(view.missing_facts))) {
+    throw new Error('Interview questions changed')
+  }
+  const translations = { ...result.interview_translations, [result.response_language]: original }
+  delete translations[language]
+  return {
+    ...result, ...view, interview_translations: translations, response_language: language,
+    request: { ...result.request, responseLanguage: language, autoLanguage: false },
+  }
+}
+
 export function currentQuestion(result, progress) {
   if (progress.review) return progress.review
   const fact = result?.missing_facts?.find((item) => !Object.hasOwn(progress.answers, item.field))

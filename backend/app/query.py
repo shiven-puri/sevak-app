@@ -30,19 +30,23 @@ class ClosedScheme(BaseModel):
     source_url: str
 
 
-class QueryResponse(BaseModel):
+class InterviewView(BaseModel):
+    answer: str
+    closed_scheme: ClosedScheme | None = None
+    eligible_schemes: list[SchemeMatch] = Field(default_factory=list)
+    potentially_eligible_schemes: list[SchemeMatch] = Field(default_factory=list)
+    missing_facts: list[MissingFact]
+
+
+class QueryResponse(InterviewView):
     response_language: LanguageCode
     normalized_query_en: str
     farmer_profile: FarmerProfile
-    answer: str
     used_fallback: bool = False
-    closed_scheme: ClosedScheme | None = None
     answer_error: Literal["LLM_UNAVAILABLE", "RATE_LIMITED"] | None = None
-    eligible_schemes: list[SchemeMatch]
-    potentially_eligible_schemes: list[SchemeMatch]
     ineligible_count: int
-    missing_facts: list[MissingFact]
     citations: list[Citation]
+    interview_translations: dict[LanguageCode, InterviewView] = Field(default_factory=dict)
 
 
 LANGUAGE_INDEX = {"en": 0, "hi": 1, "pa": 2}
@@ -232,6 +236,54 @@ def _log_failure(stage: str, error: GeminiError) -> None:
     logging.getLogger(__name__).warning("Gemini stage=%s reason=%s status=%s", stage, error.reason, error.status_code)
 
 
+def _crm_view(row: dict, machine: str | None, checking: bool, wants_documents: bool,
+              lang: LanguageCode) -> InterviewView:
+    missing = []
+    answer = row["short_summary"][lang]
+    scope = row.get("crm_scope")
+    source = row["source_url"]
+    if checking and scope:
+        index = LANGUAGE_INDEX[lang]
+        if scope in ("state", "applicant_type"):
+            missing = _field_prompts({scope: [row["id"]]}, lang)
+            answer = CRM_CHECK["pending"][index]
+        elif scope == "basic_match":
+            source = GUIDELINES
+            detail, missing = machine_check(machine, row.get("crm_limit"), index)
+            answer = (detail or CRM_CHECK[scope][index]) + " " + CRM_CHECK["closed"][index]
+        else:
+            answer = CRM_CHECK[scope][index] + " " + CRM_CHECK["closed"][index]
+    if wants_documents:
+        labels = [doc.label for doc in localized_documents(row["required_documents"], lang)]
+        answer += f" {CRM_DOCUMENTS[LANGUAGE_INDEX[lang]]} " + ", ".join(labels)
+    elif not (checking and scope):
+        answer += " " + row["benefit_summary"][lang]
+    return InterviewView(
+        answer=answer, missing_facts=missing,
+        closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=source),
+    )
+
+
+def _interview_view(eligible, potential, rows, wants_documents, lang: LanguageCode) -> InterviewView:
+    # Localize already evaluated matches. Never rerun extraction or eligibility to switch languages.
+    def localize(match: SchemeMatch) -> SchemeMatch:
+        row = rows[match.id]
+        return match.model_copy(update={
+            "name": row["name"][lang], "short_summary": row["short_summary"][lang],
+            "benefit_summary": row["benefit_summary"][lang],
+            "required_documents": localized_documents(row["required_documents"], lang),
+        })
+
+    confirmed = list(map(localize, eligible))
+    pending = list(map(localize, potential))
+    matches = confirmed + pending
+    status = " ".join(CHECKLIST_STATUS[m.status][LANGUAGE_INDEX[lang]].format(name=m.name) for m in matches)
+    return InterviewView(
+        answer=_answer_text(status, lang, matches if wants_documents else [], True),
+        eligible_schemes=confirmed, potentially_eligible_schemes=pending, missing_facts=_follow_ups(pending, lang),
+    )
+
+
 def run_query(request: QueryRequest, database: SchemeDatabase, settings: Settings) -> QueryResponse:
     named = bool(PM_KISAN.search(request.query) and not OTHER_SCHEME.search(request.query))
     previous_crm = bool(request.context and (
@@ -274,6 +326,7 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
     lang = request.response_language or (extracted.detected_language if extracted else request.ui_language)
     eligible = []
     potential = []
+    matched_rows = {}
     ineligible_count = 0
     wants_documents = bool(DOCUMENT_REQUEST.search(f"{request.query} {normalized}"))
 
@@ -286,32 +339,15 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
             if row["is_active"] and row["id"] == "punjab-crm" and crm:
                 # Keep the topic for pronoun-only follow-ups even when Gemini is unavailable.
                 topic = normalized if CRM.search(normalized) else "Punjab CRM 2026-27"
-                missing = []
-                answer = row["short_summary"][lang]
-                scope = row.get("crm_scope")
-                source = row["source_url"]
-                if checking and scope:
-                    index = LANGUAGE_INDEX[lang]
-                    if scope in ("state", "applicant_type"):
-                        missing = _field_prompts({scope: [row["id"]]}, lang)
-                        answer = CRM_CHECK["pending"][index]
-                    elif scope == "basic_match":
-                        source = GUIDELINES
-                        detail, missing = machine_check(machine, row.get("crm_limit"), index)
-                        answer = (detail or CRM_CHECK[scope][index]) + " " + CRM_CHECK["closed"][index]
-                    else:
-                        answer = CRM_CHECK[scope][index] + " " + CRM_CHECK["closed"][index]
-                if wants_documents:
-                    labels = [doc.label for doc in localized_documents(row["required_documents"], lang)]
-                    answer += f" {CRM_DOCUMENTS[LANGUAGE_INDEX[lang]]} " + ", ".join(labels)
-                elif not (checking and scope):
-                    answer += " " + row["benefit_summary"][lang]
+                view = _crm_view(row, machine, checking, wants_documents, lang)
                 return QueryResponse(
                     response_language=lang, normalized_query_en=topic, farmer_profile=profile,
-                    answer=answer, used_fallback=extracted is None and machine is None,
-                    closed_scheme=ClosedScheme(id=row["id"], name=row["name"][lang], source_url=source),
-                    eligible_schemes=[], potentially_eligible_schemes=[], ineligible_count=0,
-                    missing_facts=missing, citations=[],
+                    used_fallback=extracted is None and machine is None, ineligible_count=0, citations=[],
+                    **view.model_dump(),
+                    interview_translations={
+                        code: _crm_view(row, machine, checking, wants_documents, code)
+                        for code in LANGUAGE_INDEX if view.missing_facts and code != lang
+                    },
                 )
             continue
         if not row["passes_sql"]:
@@ -324,6 +360,7 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
         if decision.status == "ineligible":
             ineligible_count += 1
             continue
+        matched_rows[row["id"]] = row
         match = SchemeMatch(
             id=row["id"], status=decision.status, name=row["name"][lang],
             short_summary=row["short_summary"][lang], benefit_summary=row["benefit_summary"][lang],
@@ -378,9 +415,14 @@ def run_query(request: QueryRequest, database: SchemeDatabase, settings: Setting
                 answer = "" if wants_documents else f"{match.name}. {match.short_summary} {match.benefit_summary}"
         answer = _answer_text(answer, lang, selected if wants_documents else [], interview)
 
+    missing = _follow_ups(potential, lang) if interview else []
     return QueryResponse(
         response_language=lang, normalized_query_en=normalized, used_fallback=fallback,
         farmer_profile=profile, answer=answer, answer_error=answer_error, eligible_schemes=eligible,
         potentially_eligible_schemes=potential, ineligible_count=ineligible_count,
-        missing_facts=_follow_ups(potential, lang) if interview else [], citations=citations,
+        missing_facts=missing, citations=citations,
+        interview_translations={
+            code: _interview_view(eligible, potential, matched_rows, wants_documents, code)
+            for code in LANGUAGE_INDEX if missing and code != lang
+        },
     )
