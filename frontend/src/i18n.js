@@ -10,11 +10,20 @@ export const copy = {
     languageLabel: 'Choose your language',
     heading: 'Find farming schemes in Punjab',
     introduction: 'Explore support for your farm and find out what documents you may need to apply.',
+    guide: {
+      title: 'Scheme guide',
+      hint: 'Tap a scheme or ask me about eligibility and documents.',
+      loading: 'Loading schemes…', empty: 'No schemes are listed right now.',
+      failed: 'I couldn’t load the scheme list.', closed: 'Applications closed',
+      'pm-kisan': ['PM-KISAN', 'Farm income support'],
+      'punjab-crm': ['Punjab CRM', 'Straw machinery'],
+      ask: name => `Tell me about ${name}.`,
+    },
     examplesHeading: 'Example questions',
     examples: [
-      'Can I get help paying for a machine to manage paddy straw?',
-      'Which scheme helps pay for drip irrigation?',
-      'What documents do I need to apply for PM-KISAN?',
+      ['pm-kisan', 'Am I eligible for PM-KISAN?'],
+      ['punjab-crm', 'What help did Punjab CRM offer for machinery?'],
+      ['pm-kisan', 'What documents do I need to apply for PM-KISAN?'],
     ],
     savedProfile: 'Profile saved on this device',
     resetProfile: 'Reset profile',
@@ -78,11 +87,20 @@ export const copy = {
     languageLabel: 'अपनी भाषा चुनें',
     heading: 'पंजाब की खेती योजनाएँ खोजें',
     introduction: 'अपने खेत के लिए मिलने वाली सहायता और आवेदन के लिए ज़रूरी दस्तावेज़ों के बारे में जानें।',
+    guide: {
+      title: 'इन योजनाओं के बारे में पूछें',
+      hint: 'योजना पर टैप करें या पात्रता और कागज़ों के बारे में बोलकर पूछें।',
+      loading: 'योजनाएँ लोड हो रही हैं…', empty: 'अभी सूची में कोई योजना नहीं है।',
+      failed: 'योजनाओं की सूची नहीं खुल सकी।', closed: 'आवेदन बंद हैं',
+      'pm-kisan': ['पीएम-किसान', 'किसानों को आर्थिक सहायता'],
+      'punjab-crm': ['पंजाब सीआरएम', 'पराली सँभालने की मशीनें'],
+      ask: name => `${name} के बारे में बताइए।`,
+    },
     examplesHeading: 'सवालों के उदाहरण',
     examples: [
-      'क्या धान की पराली सँभालने वाली मशीन के लिए सब्सिडी मिल सकती है?',
-      'टपक सिंचाई के लिए किस योजना से मदद मिलती है?',
-      'पीएम-किसान के आवेदन के लिए कौन से दस्तावेज़ चाहिए?',
+      ['pm-kisan', 'क्या मैं पीएम-किसान के लिए पात्र हूँ?'],
+      ['punjab-crm', 'पंजाब सीआरएम में मशीनों के लिए क्या मदद मिलती थी?'],
+      ['pm-kisan', 'पीएम-किसान के आवेदन के लिए कौन से दस्तावेज़ चाहिए?'],
     ],
     savedProfile: 'इस डिवाइस पर प्रोफ़ाइल सेव है',
     resetProfile: 'प्रोफ़ाइल हटाएँ',
@@ -146,11 +164,20 @@ export const copy = {
     languageLabel: 'ਆਪਣੀ ਭਾਸ਼ਾ ਚੁਣੋ',
     heading: 'ਪੰਜਾਬ ਦੀਆਂ ਖੇਤੀ ਯੋਜਨਾਵਾਂ ਲੱਭੋ',
     introduction: 'ਆਪਣੇ ਖੇਤ ਲਈ ਮਿਲਣ ਵਾਲੀ ਮਦਦ ਅਤੇ ਅਰਜ਼ੀ ਲਈ ਲੋੜੀਂਦੇ ਕਾਗਜ਼ਾਂ ਬਾਰੇ ਜਾਣੋ।',
+    guide: {
+      title: 'ਇਨ੍ਹਾਂ ਯੋਜਨਾਵਾਂ ਬਾਰੇ ਪੁੱਛੋ',
+      hint: 'ਯੋਜਨਾ ਉੱਤੇ ਦਬਾਓ ਜਾਂ ਯੋਗਤਾ ਅਤੇ ਕਾਗਜ਼ਾਂ ਬਾਰੇ ਬੋਲ ਕੇ ਪੁੱਛੋ।',
+      loading: 'ਯੋਜਨਾਵਾਂ ਲੋਡ ਹੋ ਰਹੀਆਂ ਹਨ…', empty: 'ਇਸ ਵੇਲੇ ਸੂਚੀ ਵਿੱਚ ਕੋਈ ਯੋਜਨਾ ਨਹੀਂ ਹੈ।',
+      failed: 'ਯੋਜਨਾਵਾਂ ਦੀ ਸੂਚੀ ਨਹੀਂ ਖੁੱਲ੍ਹ ਸਕੀ।', closed: 'ਅਰਜ਼ੀਆਂ ਬੰਦ ਹਨ',
+      'pm-kisan': ['ਪੀਐੱਮ-ਕਿਸਾਨ', 'ਕਿਸਾਨਾਂ ਲਈ ਆਰਥਿਕ ਮਦਦ'],
+      'punjab-crm': ['ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ', 'ਪਰਾਲੀ ਸੰਭਾਲਣ ਵਾਲੀਆਂ ਮਸ਼ੀਨਾਂ'],
+      ask: name => `${name} ਬਾਰੇ ਦੱਸੋ।`,
+    },
     examplesHeading: 'ਸਵਾਲਾਂ ਦੀਆਂ ਮਿਸਾਲਾਂ',
     examples: [
-      'ਕੀ ਝੋਨੇ ਦੀ ਪਰਾਲੀ ਸੰਭਾਲਣ ਵਾਲੀ ਮਸ਼ੀਨ ਲਈ ਸਬਸਿਡੀ ਮਿਲ ਸਕਦੀ ਹੈ?',
-      'ਤੁਪਕਾ ਸਿੰਚਾਈ ਲਈ ਕਿਹੜੀ ਯੋਜਨਾ ਮਦਦ ਕਰਦੀ ਹੈ?',
-      'ਪੀਐੱਮ-ਕਿਸਾਨ ਦੀ ਅਰਜ਼ੀ ਲਈ ਕਿਹੜੇ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ?',
+      ['pm-kisan', 'ਕੀ ਮੈਂ ਪੀਐੱਮ-ਕਿਸਾਨ ਲਈ ਯੋਗ ਹਾਂ?'],
+      ['punjab-crm', 'ਪੰਜਾਬ ਸੀ ਆਰ ਐਮ ਵਿੱਚ ਮਸ਼ੀਨਾਂ ਲਈ ਕੀ ਮਦਦ ਮਿਲਦੀ ਸੀ?'],
+      ['pm-kisan', 'ਪੀਐੱਮ-ਕਿਸਾਨ ਦੀ ਅਰਜ਼ੀ ਲਈ ਕਿਹੜੇ ਕਾਗਜ਼ ਚਾਹੀਦੇ ਹਨ?'],
     ],
     savedProfile: 'ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਪ੍ਰੋਫ਼ਾਈਲ ਸੰਭਾਲੀ ਹੋਈ ਹੈ',
     resetProfile: 'ਪ੍ਰੋਫ਼ਾਈਲ ਹਟਾਓ',
@@ -209,4 +236,23 @@ export const copy = {
       retryBrowser: 'ਬਰਾਊਜ਼ਰ ਦੀ ਆਵਾਜ਼ ਪਛਾਣ ਵਰਤਣ ਲਈ ਮਾਈਕ ਨੂੰ ਦੁਬਾਰਾ ਦਬਾਓ, ਜਾਂ ਸਵਾਲ ਲਿਖੋ।',
     },
   },
+}
+
+export function schemeGuide(language, schemes) {
+  const { guide, examples } = copy[language]
+  const items = schemes.map(scheme => {
+    const [name, topic] = Array.isArray(guide[scheme.id])
+      ? guide[scheme.id] : [scheme.name, scheme.short_summary]
+    const status = scheme.applications_open === false ? guide.closed : ''
+    return { id: scheme.id, name, topic, status, question: guide.ask(name) }
+  })
+  return {
+    items,
+    examples: examples.filter(([id]) => items.some(item => item.id === id)).map(([, question]) => question),
+    speech: {
+      response_language: language,
+      answer: [guide.title, ...items.flatMap(item => [item.name, item.topic, item.status]), guide.hint]
+        .filter(Boolean).join('. '),
+    },
+  }
 }

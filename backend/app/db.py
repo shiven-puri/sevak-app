@@ -52,7 +52,8 @@ class SchemeDatabase:
         return self._read("""
             SELECT id, name ->> %s::text AS name,
                    short_summary ->> %s::text AS short_summary,
-                   benefit_summary ->> %s::text AS benefit_summary, apply_url
+                   benefit_summary ->> %s::text AS benefit_summary, apply_url,
+                   (extra_rules ->> 'applications_open')::boolean AS applications_open
             FROM public.schemes
             WHERE is_active
             ORDER BY id

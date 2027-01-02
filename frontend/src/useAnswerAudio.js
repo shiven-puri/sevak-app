@@ -27,7 +27,7 @@ function release(session) {
   }
 }
 
-export function useAnswerAudio(result, onEnded, restored = false) {
+export function useAnswerAudio(result, onEnded, { restored = false, autoplay = true } = {}) {
   const silentInitialResult = useRef(restored ? result : null)
   const answer = result?.answer
   const language = result?.response_language
@@ -42,13 +42,13 @@ export function useAnswerAudio(result, onEnded, restored = false) {
     setPhase('idle')
     setAudioError(null)
     setHasPlayed(false)
-    if (result && result !== silentInitialResult.current) void listen()
+    if (autoplay && result && result !== silentInitialResult.current) void listen()
     return () => {
       const session = current.current
       current.current = null
       if (session) release(session)
     }
-  }, [result])
+  }, [result, autoplay])
 
   function finish(session, error = null) {
     if (!session || current.current !== session) return

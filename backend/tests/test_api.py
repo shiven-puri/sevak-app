@@ -44,7 +44,7 @@ def test_schemes_returns_localized_summary(api_client):
     crm = {
         "id": "punjab-crm", "name": "ਪੰਜਾਬ ਪਰਾਲੀ ਪ੍ਰਬੰਧਨ",
         "short_summary": "ਪਰਾਲੀ ਸੰਭਾਲਣ ਲਈ ਸਹਾਇਤਾ", "benefit_summary": "ਮਸ਼ੀਨਾਂ ਲਈ ਸਹਾਇਤਾ",
-        "apply_url": None,
+        "apply_url": None, "applications_open": False,
     }
     cursor.fetchall.return_value = [crm]
 
@@ -54,6 +54,7 @@ def test_schemes_returns_localized_summary(api_client):
     assert response.json() == {"schemes": [crm]}
     query, params = cursor.execute.call_args.args
     assert "WHERE is_active" in query
+    assert "extra_rules ->> 'applications_open'" in query
     assert params == ("pa", "pa", "pa")
 
 

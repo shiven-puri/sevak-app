@@ -20,6 +20,10 @@ export async function speechProvider(signal) {
   return body.stt_provider
 }
 
+export function listSchemes(language, signal) {
+  return request(`/schemes?lang=${language}`, { signal })
+}
+
 export function askQuestion(query, language, profile, { context, responseLanguage, crmMachine } = {}) {
   return request('/query', {
     method: 'POST',

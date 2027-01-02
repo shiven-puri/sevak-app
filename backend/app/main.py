@@ -30,6 +30,7 @@ class SchemeSummary(BaseModel):
     short_summary: str
     benefit_summary: str
     apply_url: str | None
+    applications_open: bool | None = None
 
 
 class SchemeList(BaseModel):

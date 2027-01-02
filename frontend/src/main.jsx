@@ -7,6 +7,7 @@ import { asksAboutFit, asksForRecall, followUpMachine, guidanceHistory, machineG
 import { copy, languages } from './i18n.js'
 import { applyReply, currentQuestion, pendingPrompts, reviewReplies, switchInterviewLanguage, translateProgress } from './interview.js'
 import { Results } from './Results.jsx'
+import { SchemeGuide, useSchemeGuide } from './SchemeGuide.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
 import { asksForExplanation, baleShape, confirmedMachine, isShortConfirmation, isStopReply, machineProposal, needsGuidance, spokenChoice } from './spokenReply.js'
 import { useAnswerAudio } from './useAnswerAudio.js'
@@ -39,6 +40,8 @@ function App() {
   const fact = currentQuestion(result, progress)
   const guidance = promptMode?.message || (explaining && fact?.explanation)
   const recall = promptMode?.kind === 'recall' ? promptMode : null
+  const home = !result && !recall
+  const directory = useSchemeGuide(home ? language : null)
   const speech = useMemo(() => {
     if (recall) return recall
     if (result?.download) {
@@ -74,7 +77,7 @@ function App() {
     if (!fact || document.hidden) return
     if (!prompting) setPrompting(true)
     else if (handsFree.current) startVoice(fact)
-  }, Boolean(restored))
+  }, { restored: Boolean(restored) })
   const text = copy[language]
 
   function handleConversation(input, spoken, code = language) {
@@ -124,6 +127,11 @@ function App() {
 
   function beginTurn(input) {
     pendingTurn.current = { farmer: input.trim(), result }
+  }
+
+  function askExample(input) {
+    beginTurn(input)
+    void submitQuestion(input, { fresh: true, responseLanguage: language })
   }
 
   // Pair a real input with its completed response once, even across audio replays.
@@ -493,10 +501,11 @@ function App() {
       </header>
 
       <main className="space-y-7 sm:space-y-9">
+        {home ? <SchemeGuide language={language} directory={directory} busy={busy} onAsk={askExample} /> :
         <section className="welcome rounded-3xl bg-[#143b2b] px-6 py-9 text-[#fcfbef] sm:px-12 sm:py-14">
           <h1 className="max-w-xl text-3xl leading-snug font-bold sm:text-5xl sm:leading-tight">{text.heading}</h1>
           <p className="mt-4 max-w-lg text-base leading-relaxed text-[#e2ebd9] sm:text-lg">{text.introduction}</p>
-        </section>
+        </section>}
 
         {hasProfile && (
           <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ccd8ca] bg-white px-4 py-2">
@@ -598,19 +607,19 @@ function App() {
           <Checklist scheme={checklistScheme} language={language} text={text.checklist}
             onClose={() => setChecklistScheme(null)} />
         )}
-        <section aria-labelledby="examples-heading">
+        {home && directory.examples?.length > 0 && <section aria-labelledby="examples-heading">
           <h2 id="examples-heading" className="mb-3 text-xl font-bold text-[#143b2b]">{text.examplesHeading}</h2>
           <ul className="grid gap-3 sm:grid-cols-3">
-            {text.examples.map((example) => (
+            {directory.examples.map((example) => (
               <li key={example}>
-                <button type="button" disabled={busy} onClick={() => { beginTurn(example); void submitQuestion(example, { fresh: true }) }}
+                <button type="button" disabled={busy} onClick={() => askExample(example)}
                   className="h-full w-full rounded-xl border border-[#c9d8c8] bg-white px-4 py-4 text-left leading-relaxed enabled:cursor-pointer enabled:hover:bg-[#e5eee1] disabled:opacity-60">
                   {example}
                 </button>
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
       </main>
     </div>
   )
