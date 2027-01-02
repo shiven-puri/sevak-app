@@ -27,7 +27,8 @@ function release(session) {
   }
 }
 
-export function useAnswerAudio(result, onEnded) {
+export function useAnswerAudio(result, onEnded, restored = false) {
+  const silentInitialResult = useRef(restored ? result : null)
   const answer = result?.answer
   const language = result?.response_language
   const current = useRef(null)
@@ -41,7 +42,7 @@ export function useAnswerAudio(result, onEnded) {
     setPhase('idle')
     setAudioError(null)
     setHasPlayed(false)
-    if (result) void listen()
+    if (result && result !== silentInitialResult.current) void listen()
     return () => {
       const session = current.current
       current.current = null

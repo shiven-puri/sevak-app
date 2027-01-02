@@ -57,13 +57,44 @@ def cite_scheme(database, gemini, scheme_id):
     gemini.generate_answer.return_value = GroundedAnswer(answer="Verified answer", citation_ids=[chunk_id])
 
 
+def test_machine_advice_never_starts_an_eligibility_interview(query_client):
+    client, database, gemini = query_client
+    payload = {"language": "en", "machine": "happy:10", "transcript": "Would that be the right choice for me?",
+               "history": [{"farmer": "Happy Seeder", "assistant": "Which version?"}]}
+    gemini.machine_question.return_value = {"message": "Do you want straw on top?", "new_topic": False}
+    assert client.post("/api/v1/interview/machine", json=payload).json() == gemini.machine_question.return_value
+    gemini.machine_question.assert_called_once_with(**payload)
+    gemini.machine_question.side_effect = GeminiError("offline")
+    assert client.post("/api/v1/interview/machine", json=payload).status_code == 503
+    database.eligibility_rows.assert_not_called()
+    gemini.extract_facts.assert_not_called()
+
+
+def test_recall_cannot_change_eligibility(query_client):
+    client, database, gemini = query_client
+    payload = {"language": "en", "transcript": "What machine did I want to buy?",
+               "history": [{"farmer": "Happy Seeder", "assistant": "Which version?"}]}
+    gemini.interview_recall.return_value = {"message": "You picked the Happy Seeder."}
+    assert client.post("/api/v1/interview/recall", json=payload).json() == gemini.interview_recall.return_value
+    assert client.post("/api/v1/interview/recall", json=payload | {"farmer_profile": {}}).status_code == 422
+    gemini.interview_recall.assert_called_once_with(**payload)
+    database.eligibility_rows.assert_not_called()
+    gemini.extract_facts.assert_not_called()
+
+
 def test_interview_help_is_read_only_and_has_no_eligibility_path(query_client):
     client, database, gemini = query_client
     payload = {"field": "applicant_type", "language": "en", "transcript": "I don't know",
                "question": "Who is applying?", "options": ["Individual farmer", "Cooperative"], "explanation": ""}
+    turn = {"farmer": "I think I qualify", "assistant": "Who is applying?"}
+    payload["history"] = [turn, {"farmer": "Actually I am unsure", "assistant": "In whose name?"}]
     gemini.interview_help.return_value = {"message": "Whose name will be on the form?"}
     response = client.post("/api/v1/interview/help", json=payload)
     assert response.json() == gemini.interview_help.return_value
+    assert gemini.interview_help.call_args.kwargs["history"] == payload["history"]
+    for invalid in [[turn | {"farmer_profile": {}}], [turn] * 513, [turn | {"assistant": "x" * 11000}] * 6]:
+        assert client.post("/api/v1/interview/help", json=payload | {"history": invalid}).status_code == 422
+    gemini.interview_help.assert_called_once()
     assert client.post("/api/v1/interview/help", json=payload | {"farmer_profile": {}}).status_code == 422
     gemini.interview_help.side_effect = GeminiError("offline")
     assert client.post("/api/v1/interview/help", json=payload).status_code == 503

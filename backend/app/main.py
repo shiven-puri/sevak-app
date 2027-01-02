@@ -5,12 +5,12 @@ from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from backend.app.config import Settings
 from backend.app.db import DatabaseUnavailable, SchemeDatabase
 from backend.app.models import DocumentItem, LanguageCode
-from backend.app.providers.gemini import GeminiClient, InterviewGuidance
+from backend.app.providers.gemini import GeminiClient, InterviewGuidance, MachineHelp, MachineReply
 from backend.app.providers.gemini_http import GeminiError
 from backend.app.providers.sarvam import SarvamSpeech
 from backend.app.providers.speech import AUDIO_EXTENSIONS, SpeechUnavailable, STTProvider, Transcript, TTSProvider
@@ -52,17 +52,37 @@ class InterviewRequest(BaseModel):
     questions: list[Annotated[str, StringConstraints(min_length=1, max_length=600)]] = Field(min_length=1, max_length=20)
 
 
-class InterviewHelpRequest(BaseModel):
+class DialogueTurn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    field: str = Field(min_length=1, max_length=60)
+    farmer: str = Field(min_length=1, max_length=3000)
+    assistant: str = Field(min_length=1, max_length=12000)
+
+
+class RecallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     language: LanguageCode
+    transcript: str = Field(min_length=1, max_length=1500)
+    history: list[DialogueTurn] = Field(default_factory=list, max_length=512)
+
+    @field_validator("history")
+    @classmethod
+    def bound_history(cls, history: list[DialogueTurn]) -> list[DialogueTurn]:
+        if sum(len(turn.farmer) + len(turn.assistant) for turn in history) > 64000:
+            raise ValueError("Conversation exceeds the guidance budget")
+        return history
+
+
+class MachineQuestion(RecallRequest):
+    machine: str = Field(min_length=1, max_length=64)
+
+
+class InterviewHelpRequest(RecallRequest):
+    field: str = Field(min_length=1, max_length=60)
     question: str = Field(min_length=1, max_length=1500)
     options: list[Annotated[str, StringConstraints(min_length=1, max_length=160)]] = Field(max_length=20)
     explanation: str = Field(max_length=1000)
-    transcript: str = Field(min_length=1, max_length=1500)
-    previous_reply: str = Field(default="", max_length=1500)
-    previous_help: str = Field(default="", max_length=1000)
 
 
 class TTSRequest(BaseModel):
@@ -143,7 +163,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def interview_replies(request: InterviewRequest) -> dict[int, bool]:
         return GeminiClient.from_settings(settings).interview_replies(request.transcript, request.questions)
 
-    @app.post("/api/v1/interview/help", response_model=InterviewGuidance)
+    @app.post("/api/v1/interview/machine", response_model=MachineReply)
+    def machine_question(request: MachineQuestion) -> MachineReply:
+        return GeminiClient.from_settings(settings).machine_question(**request.model_dump())
+
+    @app.post("/api/v1/interview/recall", response_model=InterviewGuidance)
+    def interview_recall(request: RecallRequest) -> InterviewGuidance:
+        return GeminiClient.from_settings(settings).interview_recall(**request.model_dump())
+
+    @app.post("/api/v1/interview/help", response_model=MachineHelp | InterviewGuidance)
     def interview_help(request: InterviewHelpRequest) -> InterviewGuidance:
         return GeminiClient.from_settings(settings).interview_help(**request.model_dump())
 

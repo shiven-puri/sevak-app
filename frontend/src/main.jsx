@@ -1,22 +1,28 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { askQuestion, getChecklist, getInterviewHelp, matchInterviewReply } from './api.js'
+import { askQuestion, getChecklist, getInterviewHelp, matchInterviewReply, recallConversation } from './api.js'
 import { Checklist } from './Checklist.jsx'
 import { completedChecklist, createChecklistPdf } from './checklistDownload.js'
+import { asksAboutFit, asksForRecall, followUpMachine, guidanceHistory, machineGuidance, readConversation, saveConversation } from './conversation.js'
 import { copy, languages } from './i18n.js'
 import { applyReply, currentQuestion, pendingPrompts, reviewReplies } from './interview.js'
 import { Results } from './Results.jsx'
 import { clearFarmerProfile, readFarmerProfile, readLanguage, saveFarmerProfile, saveLanguage } from './storage.js'
-import { asksForExplanation, isShortConfirmation, isStopReply, needsGuidance, spokenChoice } from './spokenReply.js'
+import { asksForExplanation, baleShape, confirmedMachine, isShortConfirmation, isStopReply, machineProposal, needsGuidance, spokenChoice } from './spokenReply.js'
 import { useAnswerAudio } from './useAnswerAudio.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import './styles.css'
+
+const tabStorage = () => window.sessionStorage
 
 function App() {
   const [language, setLanguage] = useState(readLanguage)
   const [profile, setProfile] = useState(readFarmerProfile)
   const [question, setQuestion] = useState('')
-  const [result, setResult] = useState(null)
+  const [restored, setRestored] = useState(() => readConversation(tabStorage, profile))
+  const history = useRef(restored?.history ?? [])
+  const pendingTurn = useRef(null)
+  const [result, setResult] = useState(restored?.result ?? null)
   const [checklistScheme, setChecklistScheme] = useState(null)
   const [queryError, setQueryError] = useState(null)
   const [asking, setAsking] = useState(false)
@@ -24,15 +30,17 @@ function App() {
   const voicePanel = useRef(null)
   const requestPending = useRef(false)
   const retryRequest = useRef(null)
-  const [progress, setProgress] = useState({ answers: {}, step: 0 })
-  const [prompting, setPrompting] = useState(false)
+  const [progress, setProgress] = useState(restored?.progress ?? { answers: {}, step: 0 })
+  const [prompting, setPrompting] = useState(Boolean(restored?.result.missing_facts.length))
   const handsFree = useRef(false)
-  const [promptMode, setPromptMode] = useState(null)
+  const [promptMode, setPromptMode] = useState(restored?.promptMode ?? null)
   const retryPrompt = promptMode?.kind === 'retry'
   const explaining = promptMode?.kind === 'explain'
   const fact = currentQuestion(result, progress)
   const guidance = promptMode?.message || (explaining && fact?.explanation)
+  const recall = promptMode?.kind === 'recall' ? promptMode : null
   const speech = useMemo(() => {
+    if (recall) return recall
     if (result?.download) {
       const { ready, instruction } = copy[result.response_language].checklist
       return { response_language: result.response_language, answer: [result.answer, ready, instruction].join(' ') }
@@ -56,7 +64,7 @@ function App() {
     const hint = first && result.request.voice && !progress.review && next.type === 'boolean' ? messages.voiceIntro : ''
     const retry = retryPrompt ? messages.errors.confirmVoiceReply : ''
     const choices = next.type === 'boolean' ? messages.sayYesNo : labels
-    const allowDetails = next.field === 'crm_machine' || (next.field.startsWith('pm_kisan_') && !retryPrompt)
+    const allowDetails = next.baler || next.field === 'crm_machine' || (next.field.startsWith('pm_kisan_') && !retryPrompt)
     return {
       answer: [retry || hint, next.prompt, allowDetails ? '' : choices].filter(Boolean).join(' '),
       response_language: result.response_language,
@@ -66,8 +74,73 @@ function App() {
     if (!fact || document.hidden) return
     if (!prompting) setPrompting(true)
     else if (handsFree.current) startVoice(fact)
-  })
+  }, Boolean(restored))
   const text = copy[language]
+
+  function handleConversation(input, spoken, code = language) {
+    const machine = followUpMachine(result, fact, input)
+    if (!machine && !asksForRecall(input)) return false
+    void answerConversation(input, spoken, Object.hasOwn(copy, code) ? code : language, machine)
+    return true
+  }
+
+  async function answerConversation(input, spoken, code, machine) {
+    if (code !== language) changeLanguage(code)
+    audio.stop()
+    voice.clearError()
+    setQueryError(null)
+    setQuestion('')
+    setAsking(true)
+    let message
+    try {
+      if (history.current.length) {
+        const response = await recallConversation(code, input, guidanceHistory(history.current), machine)
+        if (response.new_topic && !asksAboutFit(input)) {
+          // Only the original farmer request can enter the normal scheme pipeline.
+          return await submitQuestion(input, { spoken, inputLanguage: code, responseLanguage: code })
+        }
+        message = response.new_topic ? machineGuidance(code, input) : response.message
+      } else {
+        message = {
+          en: 'I have no earlier messages in this conversation. Could you tell me again?',
+          hi: 'इस बातचीत में कोई पिछला संदेश नहीं है। क्या आप फिर से बताएँगे?',
+          pa: 'ਇਸ ਗੱਲਬਾਤ ਵਿੱਚ ਕੋਈ ਪਿਛਲਾ ਸੁਨੇਹਾ ਨਹੀਂ ਹੈ। ਕੀ ਤੁਸੀਂ ਦੁਬਾਰਾ ਦੱਸੋਗੇ?',
+        }[code]
+      }
+    } catch {
+      message = copy[code].errors.LLM_UNAVAILABLE
+    } finally {
+      setAsking(false)
+    }
+    handsFree.current = spoken && Boolean(fact)
+    setPrompting(Boolean(fact))
+    if (fact) {
+      // Keep the active question explicit so the next reply still answers it.
+      setPromptMode({ kind: 'help', message, prompt: message + ' ' + fact.prompt })
+    } else {
+      setPromptMode({ kind: 'recall', input, machine, answer: message, response_language: code })
+    }
+  }
+
+  function beginTurn(input) {
+    pendingTurn.current = { farmer: input.trim(), result }
+  }
+
+  // Pair a real input with its completed response once, even across audio replays.
+  useEffect(() => {
+    if (!result || asking || (queryError && queryError !== 'confirmVoiceReply')) return
+    const turn = pendingTurn.current
+    if (turn?.farmer) {
+      const assistant = [
+        turn.result !== result && result.answer,
+        recall || (prompting && promptMode) ? speech?.answer : fact?.prompt,
+      ].filter(Boolean).join(' ')
+      if (assistant) history.current.push({ farmer: turn.farmer, assistant })
+      pendingTurn.current = null
+    }
+    saveConversation(tabStorage, { history: history.current, result, progress, promptMode })
+  }, [result, progress, promptMode, asking, queryError, prompting, speech, fact?.prompt])
+
   useEffect(() => {
     const url = result?.download?.url
     return () => { if (url) URL.revokeObjectURL(url) }
@@ -153,6 +226,7 @@ function App() {
 
   function selectLanguage(code) {
     changeLanguage(code)
+    if (recall?.input) return void answerConversation(recall.input, false, code, recall.machine)
     if (result && result.response_language !== code) void repeatAnswer(code)
   }
 
@@ -200,22 +274,63 @@ function App() {
     setQueryError(null)
     setAsking(true)
     handsFree.current = spoken
+    let message
     try {
-      const previous = promptMode?.kind === 'help' ? promptMode : null
-      const { message } = await getInterviewHelp(fact, result.response_language, transcript, previous)
-      // A yes/no reply must always refer to the exact rule we asked about.
-      const prompt = fact.type === 'boolean' ? message + ' ' + fact.prompt : message
-      setPromptMode({ kind: 'help', transcript, message, prompt })
-      setPrompting(true)
+      const reply = await getInterviewHelp(fact, result.response_language, transcript, guidanceHistory(history.current))
+      const proposal = machineProposal(fact, reply, result.response_language)
+      if (proposal) {
+        setPromptMode(proposal)
+        setPrompting(true)
+        return
+      }
+      message = reply.message
     } catch {
-      explainQuestion(spoken)
+      if (fact.field !== 'crm_machine') return explainQuestion(spoken)
     } finally {
       setAsking(false)
     }
+    if (fact.field === 'crm_machine') {
+      message = machineGuidance(result.response_language, transcript, guidance, message, history.current)
+    }
+    // A yes/no reply must always refer to the exact rule we asked about.
+    const prompt = fact.type === 'boolean' ? message + ' ' + fact.prompt : message
+    setPromptMode({ kind: 'help', message, prompt })
+    setPrompting(true)
   }
 
   function handleInterviewInput(target, transcript, spoken) {
+    const confirmed = confirmedMachine(target, promptMode, transcript)
+    if (confirmed === false) {
+      audio.stop()
+      setQueryError(null)
+      handsFree.current = spoken
+      const prompt = {
+        en: 'Okay, I’ve left that unselected. What would you like to do with the straw instead?',
+        hi: 'ठीक है, वह मशीन नहीं चुनी गई। आप पराली के साथ क्या करना चाहेंगे?',
+        pa: 'ਠੀਕ ਹੈ, ਉਹ ਮਸ਼ੀਨ ਨਹੀਂ ਚੁਣੀ। ਤੁਸੀਂ ਪਰਾਲੀ ਨਾਲ ਕੀ ਕਰਨਾ ਚਾਹੁੰਦੇ ਹੋ?',
+      }[result.response_language]
+      setPromptMode({ kind: 'help', message: prompt, prompt })
+      return true
+    }
+    if (confirmed) {
+      void answerFollowUp(target, confirmed, spoken)
+      return true
+    }
     const choice = spokenChoice(target, transcript)
+    const shape = target.baler && baleShape(transcript)
+    if (shape) {
+      audio.stop()
+      setQueryError(null)
+      setPromptMode(null)
+      handsFree.current = spoken
+      setProgress({ ...progress, baleShape: shape })
+      setPrompting(true)
+      return true
+    }
+    if (target.baler && /^(?:baler|bailer|baylor|बेलर|ਬੇਲਰ)[.!।]?$/i.test(transcript.trim())) {
+      explainQuestion(spoken)
+      return true
+    }
     if (needsGuidance(transcript)) void guideInterview(transcript, spoken)
     else if (choice !== undefined) void answerFollowUp(target, choice, spoken)
     else if (target.type === 'select' && (spoken || promptMode?.kind === 'help' || asksForExplanation(transcript))) {
@@ -226,6 +341,8 @@ function App() {
   }
 
   const voice = useVoiceInput(language, (transcript, recordingLanguage, detectedLanguage, target) => {
+    if (!target || !isStopReply(transcript)) beginTurn(transcript)
+    if (handleConversation(transcript, true, fact ? result.response_language : detectedLanguage || recordingLanguage)) return
     if (target) {
       if (isStopReply(transcript)) {
         handsFree.current = false
@@ -303,6 +420,11 @@ function App() {
     audio.stop()
     voice.clearError()
     retryRequest.current = null
+    pendingTurn.current = null
+    history.current = []
+    setRestored(null)
+    saveConversation(tabStorage, null)
+    setVoiceTarget(null)
     setProgress({ answers: {}, step: 0 })
     setPrompting(false)
     handsFree.current = false
@@ -381,6 +503,8 @@ function App() {
           {voice.interim && <p className="mb-4 text-[#365442]">{voice.interim}</p>}
           <form onSubmit={(event) => {
             event.preventDefault()
+            beginTurn(question)
+            if (handleConversation(question, false)) return
             if (fact && handleInterviewInput(fact, question, false)) {
               setQuestion('')
               return
@@ -403,15 +527,24 @@ function App() {
             <button type="button" disabled={busy} className="min-h-12 cursor-pointer font-semibold underline"
               onClick={() => void sendQuestion(retryRequest.current)}>{text.retry}</button>
           )}
-          {result && (
+          {(result || recall) && (
             <button type="button" disabled={busy} className="mt-2 min-h-12 cursor-pointer font-semibold underline"
               onClick={resetConversation}>{text.newConversation}</button>
           )}
         </section>
 
-        {result && (
-          <Results result={result} text={text} audio={audio} busy={busy} onFollowUp={answerFollowUp}
-            fact={fact} prompting={prompting} guidance={guidance} onExplain={() => explainQuestion(false)}
+        {recall && result && (
+          <button type="button" disabled={busy} className="min-h-12 font-semibold underline"
+            onClick={() => setPromptMode(null)}>
+            {{ en: 'Back to previous answer', hi: 'पिछले जवाब पर लौटें', pa: 'ਪਿਛਲੇ ਜਵਾਬ ਤੇ ਵਾਪਸ ਜਾਓ' }[language]}
+          </button>
+        )}
+        {(result || recall) && (
+          <Results result={recall || result} text={text} audio={audio} busy={busy} onFollowUp={(item, value) => {
+              beginTurn(item.options.find(option => option.value === value)?.label ?? String(value))
+              void answerFollowUp(item, value)
+            }}
+            fact={fact} prompting={prompting} guidance={guidance} onExplain={() => { beginTurn(text.explain); explainQuestion(false) }}
             onReplay={() => { handsFree.current = false; setPromptMode(null); setPrompting(false) }}
             onVoiceReply={startVoice} onRetryAnswer={() => void repeatAnswer(result.response_language)}
             onChecklist={(scheme) => {
@@ -428,7 +561,7 @@ function App() {
           <ul className="grid gap-3 sm:grid-cols-3">
             {text.examples.map((example) => (
               <li key={example}>
-                <button type="button" disabled={busy} onClick={() => void submitQuestion(example, { fresh: true })}
+                <button type="button" disabled={busy} onClick={() => { beginTurn(example); void submitQuestion(example, { fresh: true }) }}
                   className="h-full w-full rounded-xl border border-[#c9d8c8] bg-white px-4 py-4 text-left leading-relaxed enabled:cursor-pointer enabled:hover:bg-[#e5eee1] disabled:opacity-60">
                   {example}
                 </button>

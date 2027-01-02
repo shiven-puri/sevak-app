@@ -31,7 +31,16 @@ export function askQuestion(query, language, profile, { context, responseLanguag
   })
 }
 
-export function getInterviewHelp(fact, language, transcript, previous) {
+export function recallConversation(language, transcript, history, machine) {
+  return request(machine ? '/interview/machine' : '/interview/recall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ language, transcript, history, machine }),
+  })
+}
+
+export function getInterviewHelp(fact, language, transcript, history) {
   return request('/interview/help', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -39,7 +48,7 @@ export function getInterviewHelp(fact, language, transcript, previous) {
     body: JSON.stringify({
       language, transcript, field: fact.field, question: fact.prompt,
       options: fact.options.map(option => option.label), explanation: fact.explanation || '',
-      previous_reply: previous?.transcript, previous_help: previous?.message,
+      history,
     }),
   })
 }

@@ -139,17 +139,77 @@ def test_individual_denial_does_not_hide_a_separate_correction(client, monkeypat
     assert client.interview_replies(f"{personal} {correction}", questions) == {1: True}
 
 
-def test_interview_guidance_uses_current_options_and_previous_exchange(client, monkeypatch):
-    calls = fake_response(monkeypatch, generated({"message": "Would you like to keep the straw on the surface?"}))
+def test_machine_fit_uses_selected_variant_and_verified_notes(client, monkeypatch):
+    message = "Happy Seeder leaves straw on top while sowing wheat. Is that your goal?"
+    calls = fake_response(monkeypatch, generated({"message": message, "new_topic": False}))
+    history = [{"farmer": "I want to sow wheat", "assistant": "Which machine?"}]
+    answer = client.machine_question("en", "Would that be the right choice for me?", history, "happy:10")
+    assert answer.message == message
+    payload = json.loads(calls[0][1]["contents"][0]["parts"][0]["text"])
+    assert payload["selected_machine"] == "Happy Seeder, 10 tines"
+    assert payload["history"] == history
+    assert "surface mulch" in payload["notes"]
+    assert "Ask what job" not in payload["notes"]
+
+
+def test_machine_fit_rejects_eligibility_claims(client, monkeypatch):
+    fake_response(monkeypatch, generated({"message": "You are eligible.", "new_topic": False}))
+    with pytest.raises(GeminiError):
+        client.machine_question("en", "Is that right for me?", [], "happy")
+
+
+def test_recall_returns_natural_answer_without_exposing_evidence(client, monkeypatch):
+    history = [
+        {"farmer": "Happy Seeder", "assistant": "Which version?"},
+        {"farmer": "what machine had i selected", "assistant": "You chose Happy Seeder."},
+    ]
+    message = "You were looking at buying a Happy Seeder."
+    calls = fake_response(monkeypatch, generated({"message": message, "evidence": ["Happy Seeder"]}))
+    answer = client.interview_recall("en", "what machine did i want to buy", history)
+    assert answer.model_dump() == {"message": message}
+    payload = json.loads(calls[0][1]["contents"][0]["parts"][0]["text"])
+    assert payload == {"history": history, "question": "what machine did i want to buy"}
+
+
+@pytest.mark.parametrize("evidence", [[], ["Super Seeder"], ["Happy Seeder"], ["what machine had i selected"]])
+def test_recall_rejects_inventions_suggestions_and_questions(client, monkeypatch, evidence):
+    fake_response(monkeypatch, generated({"message": "You chose a machine.", "evidence": evidence}))
+    history = [{"farmer": "what machine had i selected", "assistant": "Happy Seeder"}]
+    answer = client.interview_recall("en", "what machine did i want to buy", history)
+    assert "couldn’t confirm" in answer.message
+
+
+def test_interview_guidance_uses_current_options_and_session_history(client, monkeypatch):
+    guidance = {"message": "Would you like to keep the straw on the surface?", "proposed_machine": None}
+    calls = fake_response(monkeypatch, generated(guidance))
+    history = [
+        {"farmer": "I have paddy straw", "assistant": "Which machine?"},
+        {"farmer": "Not sure", "assistant": "What job do you want to do?"},
+    ]
     reply = client.interview_help(
         "crm_machine", "en", question="Which machine?", options=["Happy Seeder", "Super Seeder"],
-        transcript="Sow wheat", previous_reply="Not sure", previous_help="What job do you want to do?",
+        transcript="Sow wheat", history=history,
     )
-    assert reply.model_dump() == {"message": "Would you like to keep the straw on the surface?"}
+    assert reply.model_dump() == guidance
     payload = json.loads(calls[0][1]["contents"][0]["parts"][0]["text"])
-    assert payload["turn"]["previous_reply"] == "Not sure"
+    assert payload["turn"]["history"] == history
     assert payload["turn"]["transcript"] == "Sow wheat"
     assert "surface mulch" in payload["notes"]
+    assert "presses it into compact" in payload["notes"]
+    assert "straw rake" in payload["notes"]
+    assert "A baler makes bales" not in payload["notes"]
+
+
+def test_only_an_offered_machine_can_be_proposed(client, monkeypatch):
+    for name in ["Super Seeder", "Baler", "Other", "Imaginary", "Super Seeder or Baler"]:
+        proposal = {"message": "Super Seeder mixes straw into the soil.", "proposed_machine": name}
+        fake_response(monkeypatch, generated(proposal))
+        options = ["Happy Seeder", "Super Seeder", "Other", "Imaginary"]
+        if name == "Super Seeder":
+            assert client.interview_help("crm_machine", "en", options=options).model_dump() == proposal
+        else:
+            with pytest.raises(GeminiError):
+                client.interview_help("crm_machine", "en", options=options)
 
 
 @pytest.mark.parametrize("output", [
@@ -158,7 +218,7 @@ def test_interview_guidance_uses_current_options_and_previous_exchange(client, m
     {"message": ""}, {"message": "a" * 501}, {"message": "What job? ਤੁਸੀਂ ਕੀ ਕਰਨਾ ਹੈ?"},
 ])
 def test_guidance_rejects_invalid_outputs(client, monkeypatch, output):
-    fake_response(monkeypatch, generated(output))
+    fake_response(monkeypatch, generated(output | {"proposed_machine": None}))
     with pytest.raises(GeminiError):
         client.interview_help("crm_machine", "en", transcript="I'm not sure")
 

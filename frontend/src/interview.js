@@ -192,6 +192,28 @@ export function currentQuestion(result, progress) {
   const fact = result?.missing_facts?.find((item) => !Object.hasOwn(progress.answers, item.field))
   if (!fact) return null
   const prompts = promptsByField[fact.field]
+  if (fact.field === 'crm_variant' && fact.options.some(option => option.value.startsWith('baler:'))) {
+    const index = languageIndex[result.response_language]
+    const shape = progress.baleShape
+    const prompt = !shape ? [
+      'You chose a baler. Does it make round or rectangular bales?',
+      'आपने बेलर चुना है। यह गोल गाँठें बनाता है या आयताकार?',
+      'ਤੁਸੀਂ ਬੇਲਰ ਚੁਣਿਆ ਹੈ। ਇਹ ਗੋਲ ਗੰਢਾਂ ਬਣਾਉਂਦਾ ਹੈ ਜਾਂ ਆਇਤਾਕਾਰ?',
+    ] : shape === 'round' ? [
+      'How many kilograms does one round bale weigh?',
+      'एक गोल गाँठ का वज़न कितने किलो है?',
+      'ਇੱਕ ਗੋਲ ਗੰਢ ਦਾ ਭਾਰ ਕਿੰਨੇ ਕਿਲੋ ਹੈ?',
+    ] : [
+      'How many kilograms does one rectangular bale weigh?',
+      'एक आयताकार गाँठ का वज़न कितने किलो है?',
+      'ਇੱਕ ਆਇਤਾਕਾਰ ਗੰਢ ਦਾ ਭਾਰ ਕਿੰਨੇ ਕਿਲੋ ਹੈ?',
+    ]
+    return { ...fact, prompt: prompt[index], baleShape: shape, baler: true, explanation: [
+      'I have your baler choice. The next detail is about the straw bundle it produces. Check the model specifications if unsure.',
+      'बेलर का चुनाव दर्ज है। अब उसकी बनाई पराली की गाँठ के बारे में पूछ रहे हैं। ज़रूरत हो तो मॉडल की जानकारी देखें।',
+      'ਬੇਲਰ ਦੀ ਚੋਣ ਦਰਜ ਹੈ। ਹੁਣ ਉਸ ਦੀ ਬਣਾਈ ਪਰਾਲੀ ਦੀ ਗੰਢ ਬਾਰੇ ਪੁੱਛ ਰਹੇ ਹਾਂ। ਲੋੜ ਪਵੇ ਤਾਂ ਮਾਡਲ ਦੀ ਜਾਣਕਾਰੀ ਵੇਖੋ।',
+    ][index] + ' ' + prompt[index] }
+  }
   if (fact.field === 'crm_machine' || fact.field === 'crm_variant') return { ...fact, explanation: [
     'You can check the name and size on the machine plate or price quote. Say stop if you need time. ' + fact.prompt,
     'मशीन की प्लेट या कीमत के कागज़ पर नाम और आकार देखें। समय चाहिए तो रुकें कहें। ' + fact.prompt,

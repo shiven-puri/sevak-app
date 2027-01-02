@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isShortConfirmation, needsGuidance, spokenChoice } from '../src/spokenReply.js'
+import { baleShape, confirmedMachine, isShortConfirmation, machineProposal, needsGuidance, spokenChoice } from '../src/spokenReply.js'
 import { advance, applyReply, currentQuestion, pendingPrompts, reviewReplies } from '../src/interview.js'
 
 test('recognizes a short confirmation but leaves complete sentences to context', () => {
@@ -40,6 +40,61 @@ test('CRM keeps single and multi-crop seeders distinct and never guesses a size'
   assert.equal(spokenChoice(size, '10 feet'), undefined)
   assert.equal(spokenChoice(size, '9 or 10'), undefined)
   assert.equal(spokenChoice(choices('crm_variant', ['baler:medium', 'baler:rect']), '20'), undefined)
+})
+
+test('yes confirms only a pending, explicitly named machine in the current list', () => {
+  for (const [lang, label, yes, no] of [
+    ['en', 'Super Seeder', 'Yes please', 'No'], ['hi', 'सुपर सीडर', 'हाँ', 'नहीं'], ['pa', 'ਸੁਪਰ ਸੀਡਰ', 'ਹਾਂ ਜੀ', 'ਨਹੀਂ'],
+  ]) {
+    const fact = { field: 'crm_machine', options: [{ label, value: 'super' }, { label: 'Other', value: 'other' }] }
+    const proposal = machineProposal(fact, { proposed_machine: label, message: 'Mix straw?' }, lang)
+    assert.ok(proposal.prompt.includes(label))
+    assert.equal(proposal.prompt, proposal.message)
+    assert.equal(confirmedMachine(fact, proposal, yes), 'super')
+    assert.equal(confirmedMachine(fact, proposal, no), false)
+    assert.equal(confirmedMachine(fact, proposal, 'yes but I am not sure'), undefined)
+    assert.equal(confirmedMachine(fact, { kind: 'help', prompt: 'Mix straw?' }, yes), undefined)
+    assert.equal(confirmedMachine({ ...fact, options: [] }, proposal, yes), undefined)
+    assert.equal(confirmedMachine({ ...fact, field: 'crm_variant' }, proposal, yes), undefined)
+    assert.equal(machineProposal(fact, { proposed_machine: 'Other' }, lang), undefined)
+    assert.equal(machineProposal(fact, { proposed_machine: 'Unknown' }, lang), undefined)
+  }
+})
+
+test('after machinery guidance, explicit selections advance but questions and uncertainty do not', () => {
+  const machine = { field: 'crm_machine', options: [
+    { value: 'baler', label: 'Baler' }, { value: 'happy', label: 'Happy Seeder' },
+  ] }
+  for (const input of ['Baler', 'Bailer', 'I want to buy a baler.', 'A straw baler please', 'मुझे बेलर चाहिए', 'ਮੈਨੂੰ ਬੇਲਰ ਚਾਹੀਦਾ ਹੈ']) {
+    assert.equal(spokenChoice(machine, input), 'baler', input)
+  }
+  assert.equal(spokenChoice(machine, 'I choose Happy Seeder'), 'happy')
+  for (const input of ['Should I buy a baler?', 'Baler?', 'I don’t want a baler', 'Baler or Happy Seeder', 'I want bundles']) {
+    assert.equal(spokenChoice(machine, input), undefined, input)
+  }
+})
+
+test('baler shape survives refresh and weight only resolves an offered variant with a known shape', () => {
+  const options = ['mini', 'medium', 'big', 'rect'].map(key => ({ value: 'baler:' + key, label: key }))
+  const result = { response_language: 'en', missing_facts: [{ field: 'crm_variant', options }] }
+  const first = currentQuestion(result, start)
+  assert.match(first.prompt, /chose a baler/)
+  assert.equal(spokenChoice(first, '20 kg'), undefined)
+  assert.equal(spokenChoice(first, 'round 20 kg'), 'baler:medium')
+  assert.equal(spokenChoice(first, 'rectangular 20 kg'), 'baler:rect')
+  assert.equal(baleShape('round or rectangular'), undefined)
+  for (const reply of ['round', 'गोल', 'ਗੋਲ']) {
+    const progress = JSON.parse(JSON.stringify({ ...start, baleShape: baleShape(reply) }))
+    const next = currentQuestion(result, progress)
+    assert.match(next.prompt, /kilograms/)
+    for (const weight of ['20 kg', 'twenty kilos', '२० किलो', '੨੦ ਕਿਲੋ']) {
+      assert.equal(spokenChoice(next, weight), 'baler:medium', weight)
+    }
+    assert.equal(spokenChoice(next, '16'), 'baler:mini')
+    assert.equal(spokenChoice(next, '180 kg'), 'baler:big')
+    assert.equal(spokenChoice(next, '26 kg'), undefined)
+    assert.equal(spokenChoice(next, '16 or 20'), undefined)
+  }
 })
 
 test('CRM accepts explicit applicant types and asks again for an ambiguous reply', () => {
